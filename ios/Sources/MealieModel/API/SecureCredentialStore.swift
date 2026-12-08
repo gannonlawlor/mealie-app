@@ -69,7 +69,7 @@ struct KeychainCredentialVault: CredentialVault {
             case .status(errSecInteractionNotAllowed):
                 return "Could not securely save your sign-in. Unlock your device and try again."
             case .status(errSecMissingEntitlement):
-                return "This version of Cookbook cannot access secure sign-in storage. Please update the app or contact support (code \(errSecMissingEntitlement))."
+                return "This version of Cocotte cannot access secure sign-in storage. Please update the app or contact support (code \(errSecMissingEntitlement))."
             case .status(let status):
                 return "Could not securely save your sign-in. Please try again. If this continues, contact support (code \(status))."
             case .invalidData:

@@ -1,7 +1,7 @@
-# Cookbook - Mealie Companion
+# Cocotte - Mealie Companion
 
 A native recipe app for iOS and Android. Save recipes on your device or connect to
-your own [Mealie](https://mealie.io) server. Cookbook is an independent companion,
+your own [Mealie](https://mealie.io) server. Cocotte is an independent companion,
 not the official Mealie app.
 
 ## Features

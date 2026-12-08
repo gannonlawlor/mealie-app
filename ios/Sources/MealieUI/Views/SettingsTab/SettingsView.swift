@@ -1,6 +1,11 @@
 import Foundation
 import SwiftUI
 import MealieModel
+#if canImport(UIKit)
+import UIKit
+#endif
+
+private let appIconLog = Log(category: "AppIcon")
 
 struct SettingsView: View {
     @Bindable var authVM: AuthViewModel
@@ -10,6 +15,8 @@ struct SettingsView: View {
     @State var showLogoutAlert = false
     @State var showLoginSheet = false
     @State var selectedTheme: AppTheme = AppSettings.shared.theme
+    @State var selectedAppIcon: AppIconOption = AppSettings.shared.appIcon
+    @State var appIconError: String? = nil
     @State var keepScreenAwake: Bool = AppSettings.shared.keepScreenAwake
     @State var addToReminders: Bool = AppSettings.shared.addToReminders
     @State var localGroceryList: Bool = AppSettings.shared.localGroceryList
@@ -31,6 +38,65 @@ struct SettingsView: View {
                 .onChange(of: selectedTheme) { _, newValue in
                     AppSettings.shared.theme = newValue
                     onThemeChange?(newValue)
+                }
+            }
+
+            // App Icon Section
+            Section {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
+                    spacing: 14
+                ) {
+                    ForEach(AppIconOption.allCases) { option in
+                        let isSelected = selectedAppIcon == option
+                        Button(action: { selectAppIcon(option) }) {
+                            VStack(spacing: 6) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    Image(option.previewImageName, bundle: .module)
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(width: 62, height: 62)
+                                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                                .strokeBorder(
+                                                    isSelected ? Color.accentColor : Color.primary.opacity(0.12),
+                                                    lineWidth: isSelected ? 2.5 : 0.75
+                                                )
+                                        )
+                                        .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
+
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 18, weight: .semibold))
+                                            .foregroundStyle(.white, Color.accentColor)
+                                            .offset(x: 4, y: 4)
+                                    }
+                                }
+
+                                Text(option.displayName)
+                                    .font(.caption)
+                                    .fontWeight(isSelected ? .semibold : .regular)
+                                    .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(option.displayName) app icon")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("App Icon")
+            } footer: {
+                if let appIconError {
+                    Text(appIconError)
+                        .foregroundStyle(.red)
+                } else {
+                    Text("Choose a custom enamel colorway for your home screen icon.")
                 }
             }
 
@@ -275,6 +341,7 @@ struct SettingsView: View {
                 }
             }
             iCloudAvailable = ICloudSyncManager.shared.isICloudAvailable()
+            syncCurrentAppIcon()
         }
         .sheet(isPresented: $showLoginSheet) {
             LoginView(authVM: authVM, hideLocalMode: authVM.isLocalMode)
@@ -285,5 +352,47 @@ struct SettingsView: View {
         .onChange(of: authVM.isAuthenticated) { _, authenticated in
             if authenticated { showLoginSheet = false }
         }
+    }
+
+    private func syncCurrentAppIcon() {
+        #if canImport(UIKit)
+        if UIApplication.shared.supportsAlternateIcons {
+            let current = AppIconOption.from(iosIconName: UIApplication.shared.alternateIconName)
+            selectedAppIcon = current
+            AppSettings.shared.appIcon = current
+        }
+        #endif
+    }
+
+    private func selectAppIcon(_ option: AppIconOption) {
+        guard option != selectedAppIcon else { return }
+        appIconError = nil
+
+        #if canImport(UIKit)
+        guard UIApplication.shared.supportsAlternateIcons else {
+            selectedAppIcon = option
+            AppSettings.shared.appIcon = option
+            return
+        }
+
+        let previous = selectedAppIcon
+        selectedAppIcon = option
+        Task { @MainActor in
+            do {
+                try await UIApplication.shared.setAlternateIconName(option.iosIconName)
+                AppSettings.shared.appIcon = option
+            } catch {
+                appIconLog.error("Failed to switch app icon to \(option.rawValue): \(error.localizedDescription)")
+                selectedAppIcon = AppIconOption.from(iosIconName: UIApplication.shared.alternateIconName)
+                if selectedAppIcon == option {
+                    selectedAppIcon = previous
+                }
+                appIconError = "Could not change app icon. Please try again."
+            }
+        }
+        #else
+        selectedAppIcon = option
+        AppSettings.shared.appIcon = option
+        #endif
     }
 }

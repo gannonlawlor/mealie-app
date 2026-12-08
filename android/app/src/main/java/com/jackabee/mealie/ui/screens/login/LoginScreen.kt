@@ -1,5 +1,7 @@
 package com.jackabee.mealie.ui.screens.login
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -37,7 +38,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,7 +53,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jackabee.mealie.MealieApplication
 import com.jackabee.mealie.data.auth.SavedServer
+import com.jackabee.mealie.data.settings.AppIconOption
+import com.jackabee.mealie.data.settings.previewDrawableRes
 import com.jackabee.mealie.ui.viewmodel.AuthViewModel
 import kotlinx.coroutines.launch
 
@@ -70,23 +79,30 @@ fun LoginScreen(authViewModel: AuthViewModel, hideLocalMode: Boolean = false) {
         Spacer(modifier = Modifier.height(40.dp))
 
         // App logo area
+        val selectedIcon = (LocalContext.current.applicationContext as? MealieApplication)
+            ?.container?.settings?.appIcon ?: AppIconOption.FLAME
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Filled.Restaurant,
-                contentDescription = null,
-                modifier = Modifier.size(72.dp),
-                tint = MaterialTheme.colorScheme.primary,
+            val iconShape = RoundedCornerShape(20.dp)
+            Image(
+                painter = painterResource(selectedIcon.previewDrawableRes()),
+                contentDescription = "Cocotte app icon",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(84.dp)
+                    .shadow(8.dp, iconShape)
+                    .clip(iconShape)
+                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, iconShape),
             )
             Text(
-                text = "Cookbook",
+                text = "Cocotte",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "Your Recipe Manager",
+                text = "Mealie Companion",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

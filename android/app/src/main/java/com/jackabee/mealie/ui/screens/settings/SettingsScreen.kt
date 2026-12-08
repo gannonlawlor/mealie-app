@@ -1,5 +1,8 @@
 package com.jackabee.mealie.ui.screens.settings
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,14 +12,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Refresh
@@ -49,14 +55,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jackabee.mealie.data.settings.AppIconManager
+import com.jackabee.mealie.data.settings.AppIconOption
 import com.jackabee.mealie.data.settings.ThemePreference
+import com.jackabee.mealie.data.settings.previewDrawableRes
 import com.jackabee.mealie.ui.screens.common.ThemeController
 import com.jackabee.mealie.ui.screens.common.appContainer
 import com.jackabee.mealie.ui.screens.login.LoginScreen
@@ -78,9 +96,14 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
     val shoppingState by shoppingViewModel.uiState.collectAsStateWithLifecycle()
     val isSyncing by container.recipeSyncService.isSyncing.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
 
     var selectedTheme by remember { mutableStateOf(settings.theme) }
+    var selectedAppIcon by remember {
+        mutableStateOf(AppIconManager.currentIcon(context, fallback = settings.appIcon))
+    }
+    var appIconError by remember { mutableStateOf<String?>(null) }
     var keepScreenAwake by remember { mutableStateOf(settings.keepScreenAwake) }
     var localGroceryList by remember { mutableStateOf(settings.localGroceryList) }
     var defaultListId by remember { mutableStateOf(settings.defaultShoppingListId ?: "") }
@@ -152,6 +175,28 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
                         }
                     }
                 }
+            }
+
+            // App Icon
+            SettingsSection(
+                header = "App Icon",
+                footer = appIconError
+                    ?: "Choose a custom enamel colorway for your home screen icon.",
+            ) {
+                AppIconPickerGrid(
+                    selected = selectedAppIcon,
+                    onSelect = { option ->
+                        if (option == selectedAppIcon) return@AppIconPickerGrid
+                        appIconError = null
+                        val switched = AppIconManager.apply(context, option)
+                        if (switched) {
+                            selectedAppIcon = option
+                            settings.appIcon = option
+                        } else {
+                            appIconError = "Could not change app icon. Please try again."
+                        }
+                    },
+                )
             }
 
             // Keep screen awake
@@ -396,6 +441,91 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
 }
 
 // MARK: Building blocks
+
+@Composable
+private fun AppIconPickerGrid(
+    selected: AppIconOption,
+    onSelect: (AppIconOption) -> Unit,
+) {
+    val rows = remember { AppIconOption.entries.chunked(3) }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        rows.forEach { rowOptions ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                rowOptions.forEach { option ->
+                    val isSelected = option == selected
+                    val shape = RoundedCornerShape(15.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.RadioButton) { onSelect(option) }
+                            .semantics { this.selected = isSelected }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            Image(
+                                painter = painterResource(option.previewDrawableRes()),
+                                contentDescription = "${option.displayName} app icon",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .shadow(4.dp, shape)
+                                    .clip(shape)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 0.75.dp,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                        shape = shape,
+                                    ),
+                            )
+                            if (isSelected) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .offset(x = 4.dp, y = 4.dp)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = option.displayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun SettingsSection(

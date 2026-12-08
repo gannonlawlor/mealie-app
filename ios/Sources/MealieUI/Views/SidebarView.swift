@@ -52,15 +52,17 @@ struct SidebarView: View {
                 .padding(.vertical, 12)
             } else {
                 HStack(spacing: 10) {
-                    Image(systemName: "fork.knife.circle.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle(Color.accentColor)
+                    Image(AppSettings.shared.appIcon.previewImageName, bundle: .module)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 32, height: 32)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Cookbook")
+                        Text("Cocotte")
                             .font(.subheadline)
                             .bold()
                             .lineLimit(1)
-                        Text("Connect to get started")
+                        Text("Mealie Companion")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

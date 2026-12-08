@@ -1,18 +1,35 @@
-# Cookbook icon
+# Cocotte icon system
 
-Approved design: cream folded recipe page with a steaming bowl on terracotta.
-The app name is not embedded in the icon.
+Approved design (**A1 — Distilled Enamel Cocotte**): a minimalist top-down
+enameled cast-iron Dutch oven with a stepped lid plateau, pill-loop side handles,
+and a satin center knob. The app name is not embedded in the icon.
 
-`icon-master.png` was generated with the built-in imagegen tool from the approved
-concept. `scripts/export-icons.py` separates its two colors, normalizes the fills,
-and exports the platform assets. Run it from any directory using Python with Pillow.
-The exported palette is terracotta `#B54122` and cream `#FFF7E6`.
+## Generating assets
 
-iOS includes opaque 1024px default, dark, and grayscale tinted assets. Android
-includes legacy icons and adaptive background, transparent foreground, and
-monochrome layers at all five launcher densities. The adaptive artwork has extra
-padding for launcher masks and motion.
+Run `python3 scripts/export-icons.py` from any directory on macOS (uses headless
+Google Chrome to render vector SVG masters and `/usr/bin/swift` CoreGraphics for
+Lanczos resizing and opaque iOS PNG export — no third-party Python packages
+required).
 
-Generation prompt:
+## Colorways (user-selectable in Settings -> App Icon)
 
-> Create a production square app-icon asset from the approved large icon in the reference. Output ONLY the icon, filling the entire square canvas edge to edge with a uniform solid terracotta background (#B54122). No rounded outer corners: platform applies the mask. Center the same cream (#FFF7E6) recipe page with rounded lower corners and folded upper-right corner. Inside retain the same terracotta shallow bowl with small base and two thick curved steam strokes. Match approved geometry closely. The entire page including fold should occupy about 56% of canvas width and 68% of height, centered. Bowl entirely within page with clear padding. Crisp flat two-color artwork, exact uniform solid fills, no gradients, textures, lighting, shadows, text, title, presentation background, small repeat or extra objects. This is an actual full bleed square iOS and Android icon master, not a presentation mockup.
+All 6 enamel colorways live in `docs/branding/variants/` and are exported across
+iOS (`Assets.xcassets`), Android (`mipmap-*` + `<activity-alias>`), and in-app
+preview thumbnails:
+
+| ID | Name | iOS Asset | Android Launcher |
+|---|---|---|---|
+| `flame` *(default)* | **Flame** | `AppIcon` | `ic_launcher` |
+| `sage` | **Sage** | `AppIconSage` | `ic_launcher_sage` |
+| `cerise` | **Cerise** | `AppIconCerise` | `ic_launcher_cerise` |
+| `cobalt` | **Cobalt** | `AppIconCobalt` | `ic_launcher_cobalt` |
+| `porcelain` | **Porcelain** | `AppIconPorcelain` | `ic_launcher_porcelain` |
+| `obsidian` | **Obsidian** | `AppIconObsidian` | `ic_launcher_obsidian` |
+
+- **iOS:** Each colorway includes opaque 1024px default, dark, and grayscale
+  tinted assets, compiled via `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES`.
+- **Android:** Each colorway includes adaptive background, transparent foreground,
+  monochrome (Material You), and legacy launcher layers across `mdpi`–`xxxhdpi`,
+  toggled via `<activity-alias>` entries in `AndroidManifest.xml`.
+- **Browser extensions:** `extension-icon-rounded.png` (Flame) is exported at
+  16/32/48/128px for Chrome/Firefox/Safari extensions plus macOS Safari app sizes.

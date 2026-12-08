@@ -14,14 +14,21 @@ struct LoginView: View {
                     Spacer().frame(height: 40)
 
                     // App Logo Area
-                    VStack(spacing: 8) {
-                        Image(systemName: "fork.knife.circle.fill")
-                            .font(.system(size: 72))
-                            .foregroundStyle(Color.accentColor)
-                        Text("Cookbook")
+                    VStack(spacing: 10) {
+                        Image(AppSettings.shared.appIcon.previewImageName, bundle: .module)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 84, height: 84)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.75)
+                            )
+                            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 4)
+                        Text("Cocotte")
                             .font(.largeTitle)
                             .bold()
-                        Text("Your Recipe Manager")
+                        Text("Mealie Companion")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

@@ -6,10 +6,54 @@ public enum AppTheme: String, Sendable {
     case dark
 }
 
+public enum AppIconOption: String, CaseIterable, Identifiable, Sendable {
+    case flame
+    case sage
+    case cerise
+    case cobalt
+    case porcelain
+    case obsidian
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .flame: return "Flame"
+        case .sage: return "Sage"
+        case .cerise: return "Cerise"
+        case .cobalt: return "Cobalt"
+        case .porcelain: return "Porcelain"
+        case .obsidian: return "Obsidian"
+        }
+    }
+
+    /// Alternate icon name registered in `Assets.xcassets`, or `nil` for the primary icon.
+    public var iosIconName: String? {
+        switch self {
+        case .flame: return nil
+        case .sage: return "AppIconSage"
+        case .cerise: return "AppIconCerise"
+        case .cobalt: return "AppIconCobalt"
+        case .porcelain: return "AppIconPorcelain"
+        case .obsidian: return "AppIconObsidian"
+        }
+    }
+
+    public var previewImageName: String {
+        "AppIconPreview-\(rawValue)"
+    }
+
+    public static func from(iosIconName: String?) -> AppIconOption {
+        guard let iosIconName else { return .flame }
+        return allCases.first { $0.iosIconName == iosIconName } ?? .flame
+    }
+}
+
 public class AppSettings: @unchecked Sendable {
     public static let shared = AppSettings()
 
     private let themeKey = "mealie_app_theme"
+    private let appIconKey = "mealie_app_icon"
     private let keepAwakeKey = "mealie_keep_screen_awake"
     private let addToRemindersKey = "mealie_add_to_reminders"
     private let localGroceryListKey = "mealie_local_grocery_list"
@@ -29,6 +73,19 @@ public class AppSettings: @unchecked Sendable {
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: themeKey)
+        }
+    }
+
+    public var appIcon: AppIconOption {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: appIconKey),
+                  let value = AppIconOption(rawValue: raw) else {
+                return .flame
+            }
+            return value
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: appIconKey)
         }
     }
 
