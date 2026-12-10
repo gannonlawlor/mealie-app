@@ -27,79 +27,6 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            // Appearance Section
-            Section("Appearance") {
-                Picker("Theme", selection: $selectedTheme) {
-                    Text("System").tag(AppTheme.system)
-                    Text("Light").tag(AppTheme.light)
-                    Text("Dark").tag(AppTheme.dark)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: selectedTheme) { _, newValue in
-                    AppSettings.shared.theme = newValue
-                    onThemeChange?(newValue)
-                }
-            }
-
-            // App Icon Section
-            Section {
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
-                    spacing: 14
-                ) {
-                    ForEach(AppIconOption.allCases) { option in
-                        let isSelected = selectedAppIcon == option
-                        Button(action: { selectAppIcon(option) }) {
-                            VStack(spacing: 6) {
-                                ZStack(alignment: .bottomTrailing) {
-                                    Image(option.previewImageName, bundle: .module)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 62, height: 62)
-                                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                                .strokeBorder(
-                                                    isSelected ? Color.accentColor : Color.primary.opacity(0.12),
-                                                    lineWidth: isSelected ? 2.5 : 0.75
-                                                )
-                                        )
-                                        .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
-
-                                    if isSelected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundStyle(.white, Color.accentColor)
-                                            .offset(x: 4, y: 4)
-                                    }
-                                }
-
-                                Text(option.displayName)
-                                    .font(.caption)
-                                    .fontWeight(isSelected ? .semibold : .regular)
-                                    .foregroundStyle(isSelected ? Color.accentColor : .primary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("\(option.displayName) app icon")
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 6)
-            } header: {
-                Text("App Icon")
-            } footer: {
-                if let appIconError {
-                    Text(appIconError)
-                        .foregroundStyle(.red)
-                } else {
-                    Text("Choose a custom enamel colorway for your home screen icon.")
-                }
-            }
-
             Section {
                 Toggle("Keep Screen Awake", isOn: $keepScreenAwake)
                     .onChange(of: keepScreenAwake) { _, newValue in
@@ -254,6 +181,79 @@ struct SettingsView: View {
                         Task { await RecipeSyncService.shared.syncAll() }
                     }
                     .disabled(RecipeSyncService.shared.isSyncing)
+                }
+            }
+
+            // Appearance Section
+            Section("Appearance") {
+                Picker("Theme", selection: $selectedTheme) {
+                    Text("System").tag(AppTheme.system)
+                    Text("Light").tag(AppTheme.light)
+                    Text("Dark").tag(AppTheme.dark)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: selectedTheme) { _, newValue in
+                    AppSettings.shared.theme = newValue
+                    onThemeChange?(newValue)
+                }
+            }
+
+            // App Icon Section
+            Section {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
+                    spacing: 14
+                ) {
+                    ForEach(AppIconOption.allCases) { option in
+                        let isSelected = selectedAppIcon == option
+                        Button(action: { selectAppIcon(option) }) {
+                            VStack(spacing: 6) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    Image(option.previewImageName, bundle: .module)
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(width: 62, height: 62)
+                                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                                .strokeBorder(
+                                                    isSelected ? Color.accentColor : Color.primary.opacity(0.12),
+                                                    lineWidth: isSelected ? 2.5 : 0.75
+                                                )
+                                        )
+                                        .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
+
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 18, weight: .semibold))
+                                            .foregroundStyle(.white, Color.accentColor)
+                                            .offset(x: 4, y: 4)
+                                    }
+                                }
+
+                                Text(option.displayName)
+                                    .font(.caption)
+                                    .fontWeight(isSelected ? .semibold : .regular)
+                                    .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(option.displayName) app icon")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("App Icon")
+            } footer: {
+                if let appIconError {
+                    Text(appIconError)
+                        .foregroundStyle(.red)
+                } else {
+                    Text("Choose a custom enamel colorway for your home screen icon.")
                 }
             }
 

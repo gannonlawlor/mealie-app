@@ -71,6 +71,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +83,7 @@ import com.jackabee.mealie.data.model.Nutrition
 import com.jackabee.mealie.data.model.Recipe
 import com.jackabee.mealie.data.model.RecipeIngredient
 import com.jackabee.mealie.data.model.RecipeInstruction
+import com.jackabee.mealie.data.model.RecipeSource
 import com.jackabee.mealie.ui.viewmodel.MealPlanViewModel
 import com.jackabee.mealie.ui.viewmodel.RecipeViewModel
 import com.jackabee.mealie.ui.viewmodel.ShoppingViewModel
@@ -475,12 +479,35 @@ private fun RecipeDetailBody(
                 .fillMaxWidth()
                 .padding(16.dp),
         ) {
-            // Title
-            Text(
-                text = recipe.name ?: "",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
+            // Title + source site byline
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = recipe.name ?: "",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+
+                val orgURL = recipe.orgURL
+                if (!orgURL.isNullOrEmpty()) {
+                    val siteName = RecipeSource.siteName(orgURL)
+                    val linkDescription = siteName?.let { "View original recipe on $it" } ?: "View original recipe"
+                    Text(
+                        text = "${siteName ?: "View Original Recipe"} ↗",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .semantics { contentDescription = linkDescription }
+                            .clickable(role = Role.Button) {
+                                try {
+                                    uriHandler.openUri(orgURL)
+                                } catch (e: Exception) {
+                                    AppLog.w(TAG, "Failed to open original recipe URL: $e", e)
+                                }
+                            },
+                    )
+                }
+            }
 
             // Description with Show more/Show less
             val description = recipe.description
@@ -503,23 +530,6 @@ private fun RecipeDetailBody(
                             .clickable { isDescriptionExpanded = !isDescriptionExpanded },
                     )
                 }
-            }
-
-            // Original recipe link
-            val orgURL = recipe.orgURL
-            if (!orgURL.isNullOrEmpty()) {
-                Text(
-                    text = "View Original Recipe ↗",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable {
-                        try {
-                            uriHandler.openUri(orgURL)
-                        } catch (e: Exception) {
-                            AppLog.w(TAG, "Failed to open original recipe URL: $e", e)
-                        }
-                    },
-                )
             }
 
             // Time & yield cards

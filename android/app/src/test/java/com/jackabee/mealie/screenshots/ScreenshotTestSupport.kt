@@ -161,7 +161,7 @@ object ScreenshotFixtures {
             fiberContent = "3 g",
             sugarContent = "2 g",
         ),
-        orgURL = "https://example.com/recipes/spaghetti-carbonara",
+        orgURL = "https://www.seriouseats.com/recipes/spaghetti-carbonara",
     )
 
     val oats = Recipe(

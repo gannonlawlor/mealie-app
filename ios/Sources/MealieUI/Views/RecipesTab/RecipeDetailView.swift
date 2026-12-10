@@ -238,10 +238,20 @@ struct RecipeDetailView: View {
 
                 // Padded content below the image
                 VStack(alignment: .leading, spacing: 16) {
-                    // Recipe Title
-                    Text(recipe.name ?? "")
-                        .font(.title)
-                        .bold()
+                    // Recipe Title + source site byline
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(recipe.name ?? "")
+                            .font(.title)
+                            .bold()
+
+                        if let orgURL = recipe.orgURL, !orgURL.isEmpty, let url = URL(string: orgURL) {
+                            let siteName = RecipeSource.siteName(forURL: orgURL)
+                            Link("\(siteName ?? "View Original Recipe") \u{2197}", destination: url)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .accessibilityLabel(siteName.map { "View original recipe on \($0)" } ?? "View original recipe")
+                        }
+                    }
 
                     // Description
                     if let description = recipe.description, !description.isEmpty {
@@ -259,13 +269,6 @@ struct RecipeDetailView: View {
                                     .foregroundStyle(Color.accentColor)
                             }
                         }
-                    }
-
-                    // Original Recipe Link
-                    if let orgURL = recipe.orgURL, !orgURL.isEmpty, let url = URL(string: orgURL) {
-                        Link("View Original Recipe \u{2197}", destination: url)
-                            .font(.subheadline)
-                            .foregroundStyle(Color.accentColor)
                     }
 
                     // Time & Yield Info

@@ -90,7 +90,7 @@ enum Fixtures {
         dateUpdated: "2025-02-01",
         createdAt: "2025-01-15T10:00:00Z",
         updatedAt: "2025-02-01T10:00:00Z",
-        orgURL: "https://example.com/recipes/carbonara",
+        orgURL: "https://www.seriouseats.com/recipes/carbonara",
         extras: nil
     )
 

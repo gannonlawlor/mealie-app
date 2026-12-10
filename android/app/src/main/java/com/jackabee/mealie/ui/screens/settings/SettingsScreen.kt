@@ -147,58 +147,6 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Appearance
-            SettingsSection(header = "Appearance") {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        ThemePreference.entries.forEachIndexed { index, pref ->
-                            SegmentedButton(
-                                selected = selectedTheme == pref,
-                                onClick = {
-                                    selectedTheme = pref
-                                    settings.theme = pref
-                                    ThemeController.theme = pref
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = ThemePreference.entries.size,
-                                ),
-                            ) {
-                                Text(
-                                    when (pref) {
-                                        ThemePreference.SYSTEM -> "System"
-                                        ThemePreference.LIGHT -> "Light"
-                                        ThemePreference.DARK -> "Dark"
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // App Icon
-            SettingsSection(
-                header = "App Icon",
-                footer = appIconError
-                    ?: "Choose a custom enamel colorway for your home screen icon.",
-            ) {
-                AppIconPickerGrid(
-                    selected = selectedAppIcon,
-                    onSelect = { option ->
-                        if (option == selectedAppIcon) return@AppIconPickerGrid
-                        appIconError = null
-                        val switched = AppIconManager.apply(context, option)
-                        if (switched) {
-                            selectedAppIcon = option
-                            settings.appIcon = option
-                        } else {
-                            appIconError = "Could not change app icon. Please try again."
-                        }
-                    },
-                )
-            }
-
             // Keep screen awake
             SettingsSection(footer = "Prevents the screen from dimming while viewing a recipe.") {
                 ToggleRow(
@@ -330,6 +278,58 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
                         Text("Retry Recipe Sync")
                     }
                 }
+            }
+
+            // Appearance
+            SettingsSection(header = "Appearance") {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        ThemePreference.entries.forEachIndexed { index, pref ->
+                            SegmentedButton(
+                                selected = selectedTheme == pref,
+                                onClick = {
+                                    selectedTheme = pref
+                                    settings.theme = pref
+                                    ThemeController.theme = pref
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = ThemePreference.entries.size,
+                                ),
+                            ) {
+                                Text(
+                                    when (pref) {
+                                        ThemePreference.SYSTEM -> "System"
+                                        ThemePreference.LIGHT -> "Light"
+                                        ThemePreference.DARK -> "Dark"
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // App Icon
+            SettingsSection(
+                header = "App Icon",
+                footer = appIconError
+                    ?: "Choose a custom enamel colorway for your home screen icon.",
+            ) {
+                AppIconPickerGrid(
+                    selected = selectedAppIcon,
+                    onSelect = { option ->
+                        if (option == selectedAppIcon) return@AppIconPickerGrid
+                        appIconError = null
+                        val switched = AppIconManager.apply(context, option)
+                        if (switched) {
+                            selectedAppIcon = option
+                            settings.appIcon = option
+                        } else {
+                            appIconError = "Could not change app icon. Please try again."
+                        }
+                    },
+                )
             }
 
             // About
