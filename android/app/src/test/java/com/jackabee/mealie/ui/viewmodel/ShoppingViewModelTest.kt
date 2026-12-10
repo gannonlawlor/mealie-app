@@ -8,6 +8,8 @@ import com.jackabee.mealie.data.model.ShoppingListItem
 import com.jackabee.mealie.data.model.ShoppingListPaginatedResponse
 import com.jackabee.mealie.data.store.CacheService
 import com.jackabee.mealie.data.store.LocalGroceryStore
+import com.jackabee.mealie.data.store.PendingGroceryItem
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +35,10 @@ class ShoppingViewModelTest {
         val cache = CacheService(File(root, "cache"), MealieJson)
         val groceryStore = LocalGroceryStore(kv, MealieJson)
         val vm = ShoppingViewModel(api, cache, groceryStore, rule.dispatcher)
+
+        /** Puts an item straight into the on-device queue without triggering an upload. */
+        fun queue(listId: String, note: String) =
+            groceryStore.addPendingItem(PendingGroceryItem(shoppingListId = listId, note = note), listId)
     }
 
     private fun env() = Env(tmp.root, mainRule)
@@ -140,31 +146,6 @@ class ShoppingViewModelTest {
     }
 
     @Test
-    fun `addIngredientToList returns true and increments added count`() = runTest(mainRule.dispatcher) {
-        val env = env()
-        val ingredient = RecipeIngredient(quantity = 2.0, note = "flour")
-
-        val result = env.vm.addIngredientToList("l1", ingredient)
-
-        assertTrue(result)
-        assertEquals(1, env.vm.uiState.value.addedItemCount)
-        val created = env.api.createdShoppingListItems.single()
-        assertEquals(2.0, created.quantity!!, 0.0)
-    }
-
-    @Test
-    fun `addIngredientToList returns false on failure`() = runTest(mainRule.dispatcher) {
-        val env = env()
-        env.api.createShoppingListItemHandler = { throw httpException(500, "err") }
-
-        val result = env.vm.addIngredientToList("l1", RecipeIngredient(note = "flour"))
-
-        assertFalse(result)
-        assertEquals(0, env.vm.uiState.value.addedItemCount)
-        assertEquals("Failed to add ingredient.", env.vm.uiState.value.errorMessage)
-    }
-
-    @Test
     fun `addRecipeIngredients posts recipe and reloads list`() = runTest(mainRule.dispatcher) {
         val env = env()
 
@@ -174,26 +155,109 @@ class ShoppingViewModelTest {
         assertEquals("l1", env.vm.uiState.value.selectedList?.id)
     }
 
-    // MARK: Local pending queue
+    // MARK: Adding ingredients (saved on device, uploaded automatically)
 
     @Test
-    fun `addIngredientLocally queues item and updates counts`() = runTest(mainRule.dispatcher) {
+    fun `addIngredient saves on device first then uploads in the background`() = runTest(mainRule.dispatcher) {
         val env = env()
 
-        env.vm.addIngredientLocally("l1", RecipeIngredient(quantity = 3.0, note = "apples"))
+        env.vm.addIngredient("l1", RecipeIngredient(quantity = 3.0, note = "apples"))
 
+        // Saved before any network call has run.
         assertEquals(1, env.vm.uiState.value.addedItemCount)
         assertEquals(1, env.vm.pendingCount("l1"))
         val pending = env.groceryStore.pendingItems("l1").single()
         assertEquals("3 apples", pending.note)
         assertEquals(3.0, pending.quantity!!, 0.0)
+        assertTrue(env.api.createdShoppingListItems.isEmpty())
+
+        advanceUntilIdle()
+
+        val created = env.api.createdShoppingListItems.single()
+        assertEquals("3 apples", created.note)
+        assertEquals(3.0, created.quantity!!, 0.0)
+        assertTrue(env.groceryStore.pendingItems("l1").isEmpty())
+        assertEquals(0, env.vm.pendingCount("l1"))
+        assertEquals("", env.vm.uiState.value.syncMessage)
+        assertFalse(env.vm.uiState.value.isSyncing)
     }
+
+    @Test
+    fun `addIngredient while offline keeps the item waiting without an error`() = runTest(mainRule.dispatcher) {
+        val env = env()
+        env.api.createShoppingListItemHandler = { throw IOException("offline") }
+
+        env.vm.addIngredient("l1", RecipeIngredient(note = "eggs"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("eggs"), env.groceryStore.pendingItems("l1").map { it.note })
+        assertEquals(1, env.vm.pendingCount("l1"))
+        assertEquals(1, env.vm.uiState.value.addedItemCount)
+        assertEquals("", env.vm.uiState.value.errorMessage)
+        assertFalse(env.vm.uiState.value.isSyncing)
+
+        // Back online: the next automatic sync uploads it.
+        env.api.createShoppingListItemHandler = { item ->
+            ShoppingListItem(id = "created", shoppingListId = item.shoppingListId, note = item.note)
+        }
+        env.vm.syncPendingItems()
+        assertEquals(listOf("eggs"), env.api.createdShoppingListItems.map { it.note })
+        assertTrue(env.groceryStore.pendingItems("l1").isEmpty())
+        assertEquals("", env.vm.uiState.value.syncMessage)
+    }
+
+    @Test
+    fun `drain stops at the first connectivity or sign-in failure`() = runTest(mainRule.dispatcher) {
+        for (failure in listOf<Exception>(IOException("offline"), httpException(401, "expired"))) {
+            val env = env()
+            env.queue("l1", "a")
+            env.queue("l1", "b")
+            env.queue("l2", "c")
+            var attempts = 0
+            env.api.createShoppingListItemHandler = { attempts++; throw failure }
+
+            env.vm.syncPendingItems()
+
+            assertEquals(1, attempts)
+            assertEquals(3, env.groceryStore.totalPendingCount())
+        }
+    }
+
+    @Test
+    fun `loading a list uploads what is waiting`() = runTest(mainRule.dispatcher) {
+        val env = env()
+        env.queue("l1", "butter")
+
+        env.vm.loadShoppingList("l1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("butter"), env.api.createdShoppingListItems.map { it.note })
+        assertTrue(env.groceryStore.pendingItems("l1").isEmpty())
+        assertEquals(0, env.vm.pendingCount("l1"))
+    }
+
+    @Test
+    fun `automatic sync uploads every list and stays quiet`() = runTest(mainRule.dispatcher) {
+        val env = env()
+        env.queue("l1", "a")
+        env.queue("l2", "b")
+
+        env.vm.syncPendingItems()
+
+        assertEquals(listOf("a", "b"), env.api.createdShoppingListItems.map { it.note })
+        assertEquals(0, env.groceryStore.totalPendingCount())
+        assertEquals("", env.vm.uiState.value.syncMessage)
+        // Nothing on screen was affected, so nothing is reloaded.
+        assertEquals(null, env.vm.uiState.value.selectedList)
+    }
+
+    // MARK: Requested sync ("Sync Now")
 
     @Test
     fun `syncPendingItems uploads all and clears queue on full success`() = runTest(mainRule.dispatcher) {
         val env = env()
-        env.vm.addIngredientLocally("l1", RecipeIngredient(note = "apples"))
-        env.vm.addIngredientLocally("l1", RecipeIngredient(note = "bananas"))
+        env.queue("l1", "apples")
+        env.queue("l1", "bananas")
 
         env.vm.syncPendingItems("l1")
 
@@ -210,8 +274,8 @@ class ShoppingViewModelTest {
     @Test
     fun `syncPendingItems retries only failed items after partial success`() = runTest(mainRule.dispatcher) {
         val env = env()
-        env.vm.addIngredientLocally("l1", RecipeIngredient(note = "good"))
-        env.vm.addIngredientLocally("l1", RecipeIngredient(note = "bad"))
+        env.queue("l1", "good")
+        env.queue("l1", "bad")
         env.api.createShoppingListItemHandler = { item ->
             if (item.note == "bad") throw httpException(500, "err")
             ShoppingListItem(id = "i-${item.note}", shoppingListId = item.shoppingListId, note = item.note)
@@ -229,26 +293,47 @@ class ShoppingViewModelTest {
             ShoppingListItem(id = "retry", shoppingListId = item.shoppingListId, note = item.note)
         }
         env.vm.syncPendingItems("l1")
+        assertEquals("Uploaded 1 item", env.vm.uiState.value.syncMessage)
         assertEquals(listOf("good", "bad"), env.api.createdShoppingListItems.map { it.note })
         assertTrue(env.groceryStore.pendingItems("l1").isEmpty())
     }
 
     @Test
-    fun `upload keeps items added while request is suspended and ignores another drain`() = runTest(mainRule.dispatcher) {
+    fun `requested sync reports failure without losing items`() = runTest(mainRule.dispatcher) {
         val env = env()
-        env.vm.addIngredientLocally("l1", RecipeIngredient(note = "first"))
+        env.queue("l1", "rice")
+        env.api.createShoppingListItemHandler = { throw IOException("offline") }
+
+        env.vm.syncPendingItems("l1")
+
+        val state = env.vm.uiState.value
+        assertEquals("Couldn't sync items. They'll be retried automatically.", state.errorMessage)
+        assertEquals("", state.syncMessage)
+        assertFalse(state.isSyncing)
+        assertEquals(listOf("rice"), env.groceryStore.pendingItems("l1").map { it.note })
+    }
+
+    @Test
+    fun `items added while a drain is running are uploaded exactly once`() = runTest(mainRule.dispatcher) {
+        val env = env()
+        env.queue("l1", "first")
         var calls = 0
         env.api.createShoppingListItemHandler = { item ->
             calls++
             if (calls == 1) {
-                env.vm.addIngredientLocally("l1", RecipeIngredient(note = "later"))
-                env.vm.syncPendingItems("l1")
+                env.vm.addIngredient("l1", RecipeIngredient(note = "later"))
+                // Re-entry while a drain is running must not start a second one.
+                env.vm.syncPendingItems()
             }
             ShoppingListItem(id = "created", shoppingListId = item.shoppingListId, note = item.note)
         }
+
         env.vm.syncPendingItems("l1")
-        assertEquals(1, calls)
-        assertEquals(listOf("later"), env.groceryStore.pendingItems("l1").map { it.note })
+        advanceUntilIdle()
+
+        assertEquals(2, calls)
+        assertEquals(listOf("first", "later"), env.api.createdShoppingListItems.map { it.note })
+        assertTrue(env.groceryStore.pendingItems("l1").isEmpty())
         assertFalse(env.vm.uiState.value.isSyncing)
     }
 
@@ -259,15 +344,16 @@ class ShoppingViewModelTest {
         env.vm.syncPendingItems("l1")
 
         assertEquals("", env.vm.uiState.value.syncMessage)
+        assertEquals("", env.vm.uiState.value.errorMessage)
         assertTrue(env.api.createdShoppingListItems.isEmpty())
     }
 
     @Test
     fun `refreshPendingCounts reflects store contents per list`() = runTest(mainRule.dispatcher) {
         val env = env()
-        env.vm.addIngredientLocally("l1", RecipeIngredient(note = "a"))
-        env.vm.addIngredientLocally("l1", RecipeIngredient(note = "b"))
-        env.vm.addIngredientLocally("l2", RecipeIngredient(note = "c"))
+        env.queue("l1", "a")
+        env.queue("l1", "b")
+        env.queue("l2", "c")
 
         env.vm.refreshPendingCounts()
 

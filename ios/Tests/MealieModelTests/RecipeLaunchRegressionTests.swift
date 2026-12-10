@@ -301,11 +301,95 @@ final class RecipeLaunchRegressionTests: XCTestCase {
             disableAmount: nil, display: nil, title: nil, originalText: nil, referenceId: nil)
     }
 
+    private func queueItem(_ note: String, in queue: LocalGroceryStore) {
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: suite, note: note), forListId: suite)
+    }
+
+    func testAddedIngredientUploadsRightAwayAndLeavesNothingWaiting() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let vm = ShoppingViewModel(api: api, groceryStore: queue)
+        var posted: [String] = []
+        LaunchURLProtocol.install { request in
+            if request.httpMethod == "POST" { posted.append(try self.note(request)) }
+            return (200, "{\"id\":\"test-list\"}")
+        }
+        await vm.addIngredient(listId: suite, ingredient: ingredient("milk")).value
+        XCTAssertEqual(posted, ["milk"])
+        XCTAssertEqual(vm.addedItemCount, 1)
+        XCTAssertTrue(queue.pendingItems(forListId: suite).isEmpty)
+        XCTAssertEqual(vm.pendingCount(forListId: suite), 0)
+        XCTAssertEqual(vm.syncMessage, "")
+        XCTAssertFalse(vm.isSyncing)
+    }
+
+    func testOfflineAddsWaitQuietlyThenUploadOnceServerAnswers() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let vm = ShoppingViewModel(api: api, groceryStore: queue)
+        var attempts = 0
+        var posted: [String] = []
+        var offline = true
+        LaunchURLProtocol.install { request in
+            if request.httpMethod == "POST" {
+                attempts += 1
+                if offline { throw URLError(.notConnectedToInternet) }
+                posted.append(try self.note(request))
+            }
+            return (200, "{\"id\":\"test-list\"}")
+        }
+        let first = vm.addIngredient(listId: suite, ingredient: ingredient("eggs"))
+        let second = vm.addIngredient(listId: suite, ingredient: ingredient("flour"))
+        await first.value
+        await second.value
+        // Nothing is lost, nothing is reported as an error, and the drain stops
+        // at the first connectivity failure instead of timing out per item.
+        XCTAssertEqual(queue.pendingItems(forListId: suite).map(\.note), ["eggs", "flour"])
+        XCTAssertEqual(vm.pendingCount(forListId: suite), 2)
+        XCTAssertEqual(vm.addedItemCount, 2)
+        XCTAssertEqual(vm.errorMessage, "")
+        XCTAssertEqual(attempts, 1)
+        XCTAssertFalse(vm.isSyncing)
+
+        offline = false
+        await vm.syncPendingItems()
+        XCTAssertEqual(posted, ["eggs", "flour"])
+        XCTAssertTrue(queue.pendingItems(forListId: suite).isEmpty)
+        XCTAssertEqual(vm.syncMessage, "")
+    }
+
+    func testLoadingAListUploadsWhatIsWaiting() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let vm = ShoppingViewModel(api: api, groceryStore: queue)
+        queueItem("butter", in: queue)
+        var posted: [String] = []
+        LaunchURLProtocol.install { request in
+            if request.httpMethod == "POST" { posted.append(try self.note(request)) }
+            return (200, "{\"id\":\"test-list\"}")
+        }
+        await vm.loadShoppingList(id: suite)
+        for _ in 0..<200 where !queue.pendingItems(forListId: suite).isEmpty {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(posted, ["butter"])
+        XCTAssertTrue(queue.pendingItems(forListId: suite).isEmpty)
+    }
+
+    func testRequestedSyncReportsFailureWithoutLosingItems() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let vm = ShoppingViewModel(api: api, groceryStore: queue)
+        queueItem("rice", in: queue)
+        LaunchURLProtocol.install { _ in throw URLError(.notConnectedToInternet) }
+        await vm.syncPendingItems(forListId: suite)
+        XCTAssertEqual(vm.errorMessage, "Couldn't sync items. They'll be retried automatically.")
+        XCTAssertEqual(vm.syncMessage, "")
+        XCTAssertEqual(queue.pendingItems(forListId: suite).map(\.note), ["rice"])
+        XCTAssertFalse(vm.isSyncing)
+    }
+
     func testShoppingRetryPostsOnlyUnacknowledgedItems() async throws {
         let queue = LocalGroceryStore(defaults: defaults)
         let vm = ShoppingViewModel(api: api, groceryStore: queue)
-        vm.addIngredientLocally(listId: suite, ingredient: ingredient("good"))
-        vm.addIngredientLocally(listId: suite, ingredient: ingredient("bad"))
+        queueItem("good", in: queue)
+        queueItem("bad", in: queue)
         var posted: [String] = []
         var fail = true
         LaunchURLProtocol.install { request in
@@ -317,32 +401,34 @@ final class RecipeLaunchRegressionTests: XCTestCase {
             return (200, "{\"id\":\"test-list\"}")
         }
         await vm.syncPendingItems(forListId: suite)
+        XCTAssertEqual(vm.syncMessage, "Uploaded 1/2 items")
         XCTAssertEqual(LocalGroceryStore(defaults: defaults).pendingItems(forListId: suite).map(\.note), ["bad"])
         fail = false
         await vm.syncPendingItems(forListId: suite)
+        XCTAssertEqual(vm.syncMessage, "Uploaded 1 item")
         XCTAssertEqual(posted, ["good", "bad"])
         XCTAssertTrue(queue.pendingItems(forListId: suite).isEmpty)
         XCTAssertFalse(vm.isSyncing)
     }
 
-    func testShoppingDrainPreservesNewItemsAndRejectsReentry() async throws {
+    func testShoppingDrainUploadsItemsAddedMidDrainExactlyOnce() async throws {
         let queue = LocalGroceryStore(defaults: defaults)
         let vm = ShoppingViewModel(api: api, groceryStore: queue)
-        vm.addIngredientLocally(listId: suite, ingredient: ingredient("first"))
-        var calls = 0
+        queueItem("first", in: queue)
+        var posted: [String] = []
         LaunchURLProtocol.install { request in
             if request.httpMethod == "POST" {
-                calls += 1
-                if calls == 1 {
-                    vm.addIngredientLocally(listId: self.suite, ingredient: self.ingredient("later"))
-                    await vm.syncPendingItems(forListId: self.suite)
+                posted.append(try self.note(request))
+                if posted.count == 1 {
+                    // Re-entry while a drain is running must not start a second one.
+                    await vm.addIngredient(listId: self.suite, ingredient: self.ingredient("later")).value
                 }
             }
             return (200, "{\"id\":\"test-list\"}")
         }
         await vm.syncPendingItems(forListId: suite)
-        XCTAssertEqual(calls, 1)
-        XCTAssertEqual(queue.pendingItems(forListId: suite).map(\.note), ["later"])
+        XCTAssertEqual(posted, ["first", "later"])
+        XCTAssertTrue(queue.pendingItems(forListId: suite).isEmpty)
         XCTAssertFalse(vm.isSyncing)
     }
 }

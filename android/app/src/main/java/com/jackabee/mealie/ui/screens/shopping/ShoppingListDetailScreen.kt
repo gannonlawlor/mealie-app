@@ -131,9 +131,9 @@ internal fun ShoppingListDetailContent(
                             )
                         } else {
                             IconButton(
-                                onClick = { scope.launch { shoppingViewModel.syncPendingItems(listId) } },
+                                onClick = { shoppingViewModel.syncPendingItemsInBackground(listId) },
                             ) {
-                                Icon(Icons.Default.ArrowUpward, contentDescription = "Upload pending items")
+                                Icon(Icons.Default.ArrowUpward, contentDescription = "Sync waiting items")
                             }
                         }
                     }
@@ -223,7 +223,7 @@ internal fun ShoppingListDetailContent(
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         if (pendingItems.isNotEmpty()) {
-                            item(key = "header-pending") { SectionHeader("Pending Upload") }
+                            item(key = "header-pending") { SectionHeader("Waiting to Sync") }
                             itemsIndexed(pendingItems, key = { _, item -> "pending-${item.id}" }) { index, item ->
                                 Row(
                                     modifier = Modifier
@@ -259,7 +259,7 @@ internal fun ShoppingListDetailContent(
                             }
                             item(key = "upload-button") {
                                 TextButton(
-                                    onClick = { scope.launch { shoppingViewModel.syncPendingItems(listId) } },
+                                    onClick = { shoppingViewModel.syncPendingItemsInBackground(listId) },
                                     enabled = !state.isSyncing,
                                     modifier = Modifier.padding(horizontal = 8.dp),
                                 ) {
@@ -275,11 +275,17 @@ internal fun ShoppingListDetailContent(
                                             modifier = Modifier.padding(end = 8.dp).size(18.dp),
                                         )
                                     }
-                                    Text(
-                                        if (state.isSyncing) "Uploading..."
-                                        else "Upload ${pendingItems.size} items"
-                                    )
+                                    Text(if (state.isSyncing) "Syncing..." else "Sync Now")
                                 }
+                            }
+                            item(key = "footer-pending") {
+                                Text(
+                                    text = "Saved on this device. These items are added to the list " +
+                                        "automatically once your server can be reached.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                )
                             }
                         }
 

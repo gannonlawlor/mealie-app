@@ -167,17 +167,11 @@ fun RecipeDetailContent(
         }
     }
 
+    // Saved on this device first and uploaded in the background, so this never
+    // waits on (or fails because of) the network.
     fun addIngredientToList(listId: String, ingredient: RecipeIngredient) {
-        if (container.settings.localGroceryList) {
-            shoppingViewModel.addIngredientLocally(listId, ingredient)
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        } else {
-            scope.launch {
-                if (shoppingViewModel.addIngredientToList(listId, ingredient)) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                }
-            }
-        }
+        shoppingViewModel.addIngredient(listId, ingredient)
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
     fun onIngredientLongPress(ingredient: RecipeIngredient) {

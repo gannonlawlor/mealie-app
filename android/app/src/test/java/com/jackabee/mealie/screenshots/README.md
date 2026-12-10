@@ -83,7 +83,7 @@ never by stubbing UI-level state. Keep these rules when adding tests:
 | `RecipeDetail_light.png` | Rich recipe: sectioned ingredients, instructions, nutrition, times |
 | `RecipeDetail_dark.png` | Same recipe in dark theme |
 | `MealPlan_week.png` | Pinned week (Mar 10-16, 2025) with recipe + note entries |
-| `ShoppingListDetail_sections.png` | Pending Upload + To Buy + Completed sections |
+| `ShoppingListDetail_sections.png` | Waiting to Sync + To Buy + Completed sections |
 | `Settings_localMode.png` | Settings in local mode |
 | `RecipesPane_wide_selected.png` | Tablet two-pane recipes with a selected recipe |
 | `ShoppingPane_wide_selected.png` | Tablet two-pane shopping with a selected list |

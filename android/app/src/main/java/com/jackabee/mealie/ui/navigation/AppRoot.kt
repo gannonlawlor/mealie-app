@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -79,6 +81,10 @@ fun AppRoot(
         }
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (authState.isServerConnected) shoppingViewModel.syncPendingItemsInBackground()
+    }
+
     // Restore mode before draining durable share imports.
     LaunchedEffect(authState.isServerConnected, authState.isAuthenticated) {
         val connected = authState.isServerConnected
@@ -90,6 +96,8 @@ fun AppRoot(
             authViewModel.loadCurrentUser()
             recipeViewModel.loadFavorites(authViewModel.uiState.value.currentUser)
             recipeViewModel.loadOfflineIds()
+            // Shopping items added while offline go up as soon as the app is back.
+            shoppingViewModel.syncPendingItemsInBackground()
             recipeViewModel.loadRecipes(reset = true)
             recipeViewModel.refreshRecipes()
         } else {

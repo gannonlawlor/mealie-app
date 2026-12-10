@@ -46,8 +46,8 @@ class SettingsScreenshotTest {
 
     /**
      * Server-connected variant: covers the "Shopping Lists" section with the
-     * Default Shopping List dropdown (showing a selected default) and the
-     * Queue Items Locally toggle, plus the Profile and Server sections.
+     * Default Shopping List dropdown (showing a selected default), plus the
+     * Profile and Server sections.
      */
     @Test
     fun settings_serverMode_withDefaultList() {

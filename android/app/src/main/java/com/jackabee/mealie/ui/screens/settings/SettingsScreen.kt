@@ -105,7 +105,6 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
     }
     var appIconError by remember { mutableStateOf<String?>(null) }
     var keepScreenAwake by remember { mutableStateOf(settings.keepScreenAwake) }
-    var localGroceryList by remember { mutableStateOf(settings.localGroceryList) }
     var defaultListId by remember { mutableStateOf(settings.defaultShoppingListId ?: "") }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showLoginDialog by remember { mutableStateOf(false) }
@@ -163,8 +162,7 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
             if (authState.isServerConnected) {
                 SettingsSection(
                     header = "Shopping Lists",
-                    footer = "Set a default list to skip the picker when adding ingredients. " +
-                        "Queue locally to save items offline and upload later.",
+                    footer = "Set a default list to skip the picker when adding ingredients.",
                 ) {
                     DefaultListRow(
                         selectedId = defaultListId,
@@ -180,15 +178,6 @@ fun SettingsScreen(authViewModel: AuthViewModel, shoppingViewModel: ShoppingView
                                 settings.defaultShoppingListId = id
                                 settings.defaultShoppingListName = name
                             }
-                        },
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    ToggleRow(
-                        title = "Queue Items Locally",
-                        checked = localGroceryList,
-                        onCheckedChange = {
-                            localGroceryList = it
-                            settings.localGroceryList = it
                         },
                     )
                 }

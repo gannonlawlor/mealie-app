@@ -66,13 +66,14 @@ Both apps must compile, keep the current feature set, and carry unit tests.
 - List detail: add item, check/uncheck, delete, cached for offline viewing.
 - Add all recipe ingredients to a list (`POST .../lists/{id}/recipe/{recipeId}`).
 - Single-ingredient add via long-press with list picker; optional **default list** skips picker.
-- **Local queue mode** ("Queue Items Locally"): items buffer on-device per list, sync later
-  with progress message.
+- **Offline-safe ingredient adds** (no setting): every long-press add is saved on-device
+  first and uploaded in the background; anything the server can't take yet shows under
+  "Waiting to Sync" in that list and is retried automatically ("Sync Now" forces a retry).
 - iOS-only: also add to Reminders grocery list (EventKit).
 
 ### Settings
 - Theme system/light/dark; keep screen awake (recipe detail); default shopping list;
-  local queue toggle; profile + server info + synced-recipe count; sign out / connect to server;
+  profile + server info + synced-recipe count; sign out / connect to server;
   local-mode recipe count. iOS-only: Reminders toggle, iCloud sync (SwiftData + CloudKit).
 
 ### Platform integration

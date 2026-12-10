@@ -33,7 +33,9 @@ class ShoppingListDetailScreenshotTest {
         val listId = ScreenshotFixtures.GROCERIES_LIST_ID
 
         // The screen reads pending items from the app container's grocery store
-        // (Robolectric SharedPreferences, in-memory) -> "Pending Upload" section.
+        // (Robolectric SharedPreferences, in-memory) -> "Waiting to Sync" section.
+        // Uploads fail as if offline, so the items stay waiting for the capture.
+        env.api.createShoppingListItemHandler = { throw java.io.IOException("offline") }
         val groceryStore = appContainer().localGroceryStore
         groceryStore.addPendingItem(PendingGroceryItem(shoppingListId = listId, note = "Olive oil"), listId)
         groceryStore.addPendingItem(PendingGroceryItem(shoppingListId = listId, note = "Parmesan"), listId)

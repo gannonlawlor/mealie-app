@@ -175,37 +175,15 @@ struct RecipeDetailView: View {
                     ForEach(shoppingVM.shoppingLists) { list in
                         Button(action: {
                             guard let listId = list.id, let ingredient = selectedIngredient else { return }
-                            if AppSettings.shared.localGroceryList {
-                                shoppingVM.addIngredientLocally(listId: listId, ingredient: ingredient)
-                                #if canImport(EventKit)
-                                if AppSettings.shared.addToReminders {
-                                    Task {
-                                        let _ = await RemindersService.shared.addToGroceryList(text: ingredient.displayText)
-                                    }
-                                }
-                                #endif
-                                showShoppingListPicker = false
-                                selectedIngredient = nil
-                            } else {
-                                Task {
-                                    let success = await shoppingVM.addIngredientToList(listId: listId, ingredient: ingredient)
-                                    if success {
-                                        #if canImport(EventKit)
-                                        if AppSettings.shared.addToReminders {
-                                            let _ = await RemindersService.shared.addToGroceryList(text: ingredient.displayText)
-                                        }
-                                        #endif
-                                    }
-                                    showShoppingListPicker = false
-                                    selectedIngredient = nil
-                                }
-                            }
+                            addIngredient(ingredient, toListId: listId)
+                            showShoppingListPicker = false
+                            selectedIngredient = nil
                         }) {
                             HStack {
                                 Text(list.name ?? "Untitled")
                                 if shoppingVM.pendingCount(forListId: list.id ?? "") > 0 {
                                     Spacer()
-                                    Text("\(shoppingVM.pendingCount(forListId: list.id ?? "")) pending")
+                                    Text("\(shoppingVM.pendingCount(forListId: list.id ?? "")) waiting to sync")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -466,7 +444,7 @@ struct RecipeDetailView: View {
     func addIngredient(_ ingredient: RecipeIngredient) {
         guard !recipeVM.isLocalMode else { return }
         if let listID = AppSettings.shared.defaultShoppingListId, !listID.isEmpty {
-            addIngredientToDefault(ingredient: ingredient, listId: listID)
+            addIngredient(ingredient, toListId: listID)
         } else {
             selectedIngredient = ingredient
             showShoppingListPicker = true
@@ -547,14 +525,10 @@ struct RecipeDetailView: View {
         }
     }
 
-    func addIngredientToDefault(ingredient: RecipeIngredient, listId: String) {
-        if AppSettings.shared.localGroceryList {
-            shoppingVM.addIngredientLocally(listId: listId, ingredient: ingredient)
-        } else {
-            Task {
-                let _ = await shoppingVM.addIngredientToList(listId: listId, ingredient: ingredient)
-            }
-        }
+    /// Saved on this device first and uploaded in the background, so this never
+    /// waits on (or fails because of) the network.
+    func addIngredient(_ ingredient: RecipeIngredient, toListId listId: String) {
+        shoppingVM.addIngredient(listId: listId, ingredient: ingredient)
         #if canImport(EventKit)
         if AppSettings.shared.addToReminders {
             Task {

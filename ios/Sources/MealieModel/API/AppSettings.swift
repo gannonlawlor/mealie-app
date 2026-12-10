@@ -56,7 +56,6 @@ public class AppSettings: @unchecked Sendable {
     private let appIconKey = "mealie_app_icon"
     private let keepAwakeKey = "mealie_keep_screen_awake"
     private let addToRemindersKey = "mealie_add_to_reminders"
-    private let localGroceryListKey = "mealie_local_grocery_list"
     private let defaultShoppingListIdKey = "mealie_default_shopping_list_id"
     private let defaultShoppingListNameKey = "mealie_default_shopping_list_name"
     private let iCloudSyncKey = "mealie_icloud_sync"
@@ -97,11 +96,6 @@ public class AppSettings: @unchecked Sendable {
     public var addToReminders: Bool {
         get { UserDefaults.standard.bool(forKey: addToRemindersKey) }
         set { UserDefaults.standard.set(newValue, forKey: addToRemindersKey) }
-    }
-
-    public var localGroceryList: Bool {
-        get { UserDefaults.standard.bool(forKey: localGroceryListKey) }
-        set { UserDefaults.standard.set(newValue, forKey: localGroceryListKey) }
     }
 
     public var defaultShoppingListId: String? {

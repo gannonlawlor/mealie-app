@@ -19,7 +19,6 @@ struct SettingsView: View {
     @State var appIconError: String? = nil
     @State var keepScreenAwake: Bool = AppSettings.shared.keepScreenAwake
     @State var addToReminders: Bool = AppSettings.shared.addToReminders
-    @State var localGroceryList: Bool = AppSettings.shared.localGroceryList
     @State var defaultListId: String = AppSettings.shared.defaultShoppingListId ?? ""
     @State var iCloudSync: Bool = AppSettings.shared.iCloudSync
     @State var iCloudSyncInitial: Bool = AppSettings.shared.iCloudSync
@@ -53,15 +52,10 @@ struct SettingsView: View {
                             AppSettings.shared.defaultShoppingListName = shoppingVM.shoppingLists.first(where: { $0.id == newValue })?.name
                         }
                     }
-
-                    Toggle("Queue Items Locally", isOn: $localGroceryList)
-                        .onChange(of: localGroceryList) { _, newValue in
-                            AppSettings.shared.localGroceryList = newValue
-                        }
                 } header: {
                     Text("Shopping Lists")
                 } footer: {
-                    Text("Set a default list to skip the picker when adding ingredients. Queue locally to save items offline and upload later.")
+                    Text("Set a default list to skip the picker when adding ingredients.")
                 }
             }
 

@@ -63,6 +63,8 @@ public struct ContentView: View {
                 recipeVM.loadFavorites(user: authVM.currentUser)
                 recipeVM.loadOfflineIds()
                 Task { await recipeVM.refreshRecipes() }
+                // Shopping items added while offline go up as soon as the app is back.
+                Task { await shoppingVM.syncPendingItems() }
             } else {
                 recipeVM.loadFavorites(user: nil)
             }
@@ -82,6 +84,7 @@ public struct ContentView: View {
                     await recipeVM.loadRecipes(reset: true)
                     await recipeVM.refreshRecipes()
                 }
+                Task { await shoppingVM.syncPendingItems() }
             } else {
                 if selectedTab == .mealPlan || selectedTab == .shopping {
                     selectedTab = .recipes
@@ -112,6 +115,9 @@ public struct ContentView: View {
                 Task {
                     await processShareImports()
                     if authVM.isServerConnected { await recipeVM.refreshRecipes() }
+                }
+                if authVM.isServerConnected {
+                    Task { await shoppingVM.syncPendingItems() }
                 }
             }
         }

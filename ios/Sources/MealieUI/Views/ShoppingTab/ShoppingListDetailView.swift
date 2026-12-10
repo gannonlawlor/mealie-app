@@ -74,7 +74,7 @@ struct ShoppingListDetailView: View {
                         Spacer()
                     }
                 } else {
-                    // Pending upload section
+                    // Items saved on this device that haven't reached the server yet
                     if !pendingItems.isEmpty {
                         Section {
                             ForEach(Array(pendingItems.enumerated()), id: \.offset) { index, item in
@@ -108,14 +108,16 @@ struct ShoppingListDetailView: View {
                                             .padding(.trailing, 4)
                                     }
                                     Label(
-                                        shoppingVM.isSyncing ? "Uploading..." : "Upload \(pendingItems.count) items",
+                                        shoppingVM.isSyncing ? "Syncing..." : "Sync Now",
                                         systemImage: "arrow.up.circle.fill"
                                     )
                                 }
                             }
                             .disabled(shoppingVM.isSyncing)
                         } header: {
-                            Text("Pending Upload")
+                            Text("Waiting to Sync")
+                        } footer: {
+                            Text("Saved on this device. These items are added to the list automatically once your server can be reached.")
                         }
                     }
 
@@ -156,6 +158,7 @@ struct ShoppingListDetailView: View {
                         }
                     }
                     .disabled(shoppingVM.isSyncing)
+                    .accessibilityLabel("Sync waiting items")
                 }
             }
         }

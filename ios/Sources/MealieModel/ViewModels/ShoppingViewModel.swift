@@ -14,6 +14,7 @@ private let logger = Log(category: "Shopping")
     public var pendingItemCounts: [String: Int] = [:]
     public var isSyncing: Bool = false
     public var syncMessage: String = ""
+    private var resyncRequested = false
 
     private let api: MealieAPI
     private let groceryStore: LocalGroceryStore
@@ -37,7 +38,11 @@ private let logger = Log(category: "Shopping")
         return pendingItemCounts[listId] ?? 0
     }
 
-    public func addIngredientLocally(listId: String, ingredient: RecipeIngredient) {
+    /// Saves the ingredient on this device, then uploads it in the background.
+    /// Anything the server can't take right now stays saved and is retried
+    /// automatically, so adding works the same online and offline.
+    @discardableResult
+    public func addIngredient(listId: String, ingredient: RecipeIngredient) -> Task<Void, Never> {
         let item = PendingGroceryItem(
             shoppingListId: listId,
             note: ingredient.displayText,
@@ -46,42 +51,97 @@ private let logger = Log(category: "Shopping")
         groceryStore.addPendingItem(item, forListId: listId)
         addedItemCount += 1
         refreshPendingCounts()
+        return Task { await syncPendingItems() }
     }
 
-    public func syncPendingItems(forListId listId: String) async {
-        guard !isSyncing else { return }
-        let pending = groceryStore.pendingItems(forListId: listId)
-        guard !pending.isEmpty else { return }
+    /// Uploads every item still waiting on this device, across all lists.
+    /// Runs automatically after an add and whenever the server proves reachable;
+    /// pass `forListId` for a user-requested sync so the outcome for that list is
+    /// reported (`syncMessage` on success, `errorMessage` when nothing went up).
+    public func syncPendingItems(forListId announcedListId: String? = nil) async {
+        guard !isSyncing else {
+            // The running drain picks up whatever was added in the meantime.
+            resyncRequested = true
+            return
+        }
+        guard groceryStore.totalPendingCount() > 0 else { return }
 
         isSyncing = true
-        defer { isSyncing = false }
-        syncMessage = ""
-        var successCount = 0
+        if announcedListId != nil { syncMessage = "" }
+        var attempted = Set<String>()
+        var uploaded: [String: Int] = [:]
+        var lastError: Error?
+        var serverReachable = true
 
-        for item in pending {
-            if Task.isCancelled { break }
-            let createItem = CreateShoppingListItem(
-                shoppingListId: listId,
-                note: item.note,
-                quantity: item.quantity
-            )
-            do {
-                let _ = try await api.createShoppingListItem(createItem)
-                groceryStore.acknowledge(itemID: item.id, forListId: listId)
-                successCount += 1
-            } catch {
-                logger.error("Failed to sync pending item: \(error)")
+        repeat {
+            resyncRequested = false
+            let all = groceryStore.loadAllPending()
+            pass: for listId in all.keys.sorted() {
+                for item in all[listId] ?? [] where !attempted.contains(item.id) {
+                    attempted.insert(item.id)
+                    let createItem = CreateShoppingListItem(
+                        shoppingListId: listId,
+                        note: item.note,
+                        quantity: item.quantity
+                    )
+                    do {
+                        let _ = try await api.createShoppingListItem(createItem)
+                        groceryStore.acknowledge(itemID: item.id, forListId: listId)
+                        uploaded[listId, default: 0] += 1
+                    } catch {
+                        logger.error("Failed to sync pending item: \(error)")
+                        lastError = error
+                        if Self.blocksFurtherUploads(error) {
+                            // Offline or signed out: the rest would fail the same way.
+                            serverReachable = false
+                            break pass
+                        }
+                    }
+                }
+            }
+        } while resyncRequested && serverReachable
+
+        resyncRequested = false
+        isSyncing = false
+        refreshPendingCounts()
+
+        if let announcedListId, uploaded[announcedListId] != nil || groceryStore.pendingCount(forListId: announcedListId) > 0 {
+            let successCount = uploaded[announcedListId] ?? 0
+            let total = successCount + groceryStore.pendingCount(forListId: announcedListId)
+            if successCount == 0 {
+                errorMessage = "Couldn't sync items. They'll be retried automatically."
+                errorDetail = lastError.map { AppEnvironment.errorDetail($0) } ?? ""
+            } else if successCount == total {
+                syncMessage = successCount == 1 ? "Uploaded 1 item" : "Uploaded \(successCount) items"
+            } else {
+                syncMessage = "Uploaded \(successCount)/\(total) items"
             }
         }
 
-        if successCount == pending.count {
-            syncMessage = "Uploaded \(successCount) items"
-        } else {
-            syncMessage = "Uploaded \(successCount)/\(pending.count) items"
+        // Show the new items if the list they landed on is the one on screen.
+        if let announcedListId, uploaded[announcedListId] != nil {
+            await loadShoppingList(id: announcedListId)
+        } else if let selectedId = selectedList?.id, uploaded[selectedId] != nil {
+            await loadShoppingList(id: selectedId)
         }
+    }
 
-        refreshPendingCounts()
-        await loadShoppingList(id: listId)
+    /// Connectivity and sign-in failures apply to every queued item, so the drain stops.
+    private static func blocksFurtherUploads(_ error: Error) -> Bool {
+        if error is URLError || error is CancellationError { return true }
+        if let apiError = error as? APIError {
+            switch apiError {
+            case .unauthorized, .invalidURL, .networkError: return true
+            case .serverError, .decodingError, .noData: return false
+            }
+        }
+        return false
+    }
+
+    /// The server just answered, so anything still waiting on this device can go up.
+    private func syncPendingItemsInBackground() {
+        guard !isSyncing, groceryStore.totalPendingCount() > 0 else { return }
+        Task { await syncPendingItems() }
     }
 
     public func loadShoppingLists() async {
@@ -98,6 +158,7 @@ private let logger = Log(category: "Shopping")
             shoppingLists = response.items
             CacheService.shared.saveShoppingLists(response.items)
             isLoading = false
+            syncPendingItemsInBackground()
         } catch {
             if shoppingLists.isEmpty {
                 errorMessage = "Failed to load shopping lists."
@@ -119,6 +180,7 @@ private let logger = Log(category: "Shopping")
             selectedList = list
             CacheService.shared.saveShoppingListDetail(list, id: id)
             isLoading = false
+            syncPendingItemsInBackground()
         } catch {
             if selectedList == nil {
                 errorMessage = "Failed to load shopping list."
@@ -197,24 +259,6 @@ private let logger = Log(category: "Shopping")
             errorMessage = "Failed to update item."
             errorDetail = AppEnvironment.errorDetail(error)
             logger.error("Failed to toggle item: \(error)")
-        }
-    }
-
-    public func addIngredientToList(listId: String, ingredient: RecipeIngredient) async -> Bool {
-        let item = CreateShoppingListItem(
-            shoppingListId: listId,
-            note: ingredient.displayText,
-            quantity: ingredient.quantity
-        )
-        do {
-            let _ = try await api.createShoppingListItem(item)
-            addedItemCount += 1
-            return true
-        } catch {
-            errorMessage = "Failed to add ingredient."
-            errorDetail = AppEnvironment.errorDetail(error)
-            logger.error("Failed to add ingredient to shopping list: \(error)")
-            return false
         }
     }
 

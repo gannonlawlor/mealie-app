@@ -23,7 +23,7 @@ import com.jackabee.mealie.data.model.ShoppingList
 
 /**
  * "Add to Shopping List" picker sheet shown when no default shopping list is
- * configured. Rows show the list name with a "{n} pending" caption when the
+ * configured. Rows show the list name with a "{n} waiting to sync" caption when the
  * local queue has items for that list. The "Use this list every time" checkbox
  * makes the tapped list the default so future adds skip this sheet
  * (changeable later under Settings > Default Shopping List).
@@ -105,7 +105,7 @@ fun ShoppingListPickerSheet(
                         )
                         if (pending > 0) {
                             Text(
-                                text = "$pending pending",
+                                text = "$pending waiting to sync",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
