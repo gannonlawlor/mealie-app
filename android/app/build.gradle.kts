@@ -22,8 +22,8 @@ android {
         applicationId = "com.jackabee.mealie"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.1.27"
+        versionCode = 31
+        versionName = "1.1.28"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
