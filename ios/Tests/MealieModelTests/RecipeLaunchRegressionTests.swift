@@ -502,4 +502,134 @@ final class RecipeLaunchRegressionTests: XCTestCase {
         XCTAssertTrue(vm.pendingItems(forListId: listB).isEmpty)
         XCTAssertFalse(vm.isSyncing)
     }
+
+    private final class FakeReminders: GroceryReminderWriting, @unchecked Sendable {
+        var added: [String] = []
+        var failure: Error?
+        var failOnText: String?
+        func addToGroceryList(text: String) async throws {
+            if let failure, failOnText == nil || failOnText == text { throw failure }
+            added.append(text)
+        }
+    }
+
+    func testRemindersModeAddsOnlyToRemindersAndNothingToMealie() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let reminders = FakeReminders()
+        let vm = ShoppingViewModel(api: api, groceryStore: queue, reminders: reminders)
+        var requests: [String] = []
+        LaunchURLProtocol.install { request in
+            requests.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+            return (200, "{}")
+        }
+        let failure = await vm.addIngredientToReminders(ingredient("2 cups milk"))
+        XCTAssertNil(failure)
+        XCTAssertEqual(reminders.added, ["2 cups milk"])
+        XCTAssertEqual(vm.addedItemCount, 1)
+        XCTAssertEqual(queue.totalPendingCount(), 0)
+        XCTAssertEqual(requests, [])
+    }
+
+    func testRemindersModeReportsDeniedAccessWithoutQueueingForMealie() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let reminders = FakeReminders()
+        reminders.failure = RemindersError.accessDenied
+        let vm = ShoppingViewModel(api: api, groceryStore: queue, reminders: reminders)
+        let failure = await vm.addIngredientToReminders(ingredient("eggs"))
+        XCTAssertEqual(failure?.message, "Couldn't add to Reminders. Allow access to Reminders in the Settings app.")
+        XCTAssertEqual(vm.addedItemCount, 0)
+        XCTAssertEqual(queue.totalPendingCount(), 0)
+    }
+
+    func testMovePendingItemsToRemindersMovesAllAndClearsQueue() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let listA = "\(suite)-a"
+        let listB = "\(suite)-b"
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: listA, note: "2 tbsp olive oil"), forListId: listA)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: listB, note: "1 onion"), forListId: listB)
+        let reminders = FakeReminders()
+        let vm = ShoppingViewModel(api: api, groceryStore: queue, reminders: reminders, isRemindersMode: { true })
+
+        var requests: [String] = []
+        LaunchURLProtocol.install { request in
+            requests.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+            return (200, "{}")
+        }
+
+        let moved = await vm.movePendingItemsToReminders()
+        XCTAssertEqual(moved, 2)
+        XCTAssertEqual(reminders.added, ["2 tbsp olive oil", "1 onion"])
+        XCTAssertEqual(queue.totalPendingCount(), 0)
+        XCTAssertTrue(vm.pendingItemsByList.isEmpty)
+        XCTAssertEqual(vm.errorMessage, "")
+        XCTAssertFalse(vm.isMovingToReminders)
+        XCTAssertEqual(requests, [])
+    }
+
+    func testMovePendingItemsToRemindersStopsOnFailureAndKeepsRemaining() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: suite, note: "milk"), forListId: suite)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: suite, note: "eggs"), forListId: suite)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: suite, note: "bread"), forListId: suite)
+        let reminders = FakeReminders()
+        reminders.failure = RemindersError.saveFailed(URLError(.cannotWriteToFile))
+        reminders.failOnText = "eggs"
+        let vm = ShoppingViewModel(api: api, groceryStore: queue, reminders: reminders, isRemindersMode: { true })
+
+        let moved = await vm.movePendingItemsToReminders()
+        XCTAssertEqual(moved, 1)
+        XCTAssertEqual(reminders.added, ["milk"])
+        XCTAssertEqual(vm.pendingItems(forListId: suite).map(\.note), ["eggs", "bread"])
+        XCTAssertEqual(vm.errorMessage, "Moved 1 of 3 items to Reminders.")
+        XCTAssertFalse(vm.isMovingToReminders)
+    }
+
+    func testMovePendingItemsToRemindersReportsDeniedAccessWithoutClearing() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: suite, note: "milk"), forListId: suite)
+        let reminders = FakeReminders()
+        reminders.failure = RemindersError.accessDenied
+        let vm = ShoppingViewModel(api: api, groceryStore: queue, reminders: reminders, isRemindersMode: { true })
+
+        let moved = await vm.movePendingItemsToReminders()
+        XCTAssertEqual(moved, 0)
+        XCTAssertEqual(vm.pendingItems(forListId: suite).map(\.note), ["milk"])
+        XCTAssertEqual(vm.errorMessage, "Couldn't add to Reminders. Allow access to Reminders in the Settings app.")
+        XCTAssertFalse(vm.isMovingToReminders)
+    }
+
+    func testRemindersModeSuppressesBackgroundMealieUploadOnListLoad() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: suite, note: "garlic"), forListId: suite)
+        let vm = ShoppingViewModel(api: api, groceryStore: queue, isRemindersMode: { true })
+
+        var postedItems = 0
+        LaunchURLProtocol.install { request in
+            if request.httpMethod == "POST" { postedItems += 1 }
+            return (200, "{\"page\":1,\"per_page\":50,\"total\":0,\"total_pages\":1,\"items\":[]}")
+        }
+
+        await vm.loadShoppingLists()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(postedItems, 0)
+        XCTAssertEqual(vm.pendingItems(forListId: suite).map(\.note), ["garlic"])
+    }
+
+    /// Mealie ignores a DELETE body; sending the id only there returned 200 and deleted nothing.
+    func testDeletingAnItemNamesItInThePath() async throws {
+        let vm = ShoppingViewModel(api: api, groceryStore: LocalGroceryStore(defaults: defaults))
+        let item = try JSONDecoder().decode(ShoppingListItem.self, from: Data(
+            "{\"id\":\"item-1\",\"shoppingListId\":\"list-1\",\"note\":\"milk\"}".utf8))
+        var deletes: [URLRequest] = []
+        LaunchURLProtocol.install { request in
+            if request.httpMethod == "DELETE" { deletes.append(request) }
+            return (200, "{\"id\":\"list-1\",\"listItems\":[]}")
+        }
+        await vm.deleteItem(item)
+        XCTAssertEqual(deletes.count, 1)
+        XCTAssertEqual(deletes.first?.url?.path, "/api/households/shopping/items/item-1")
+        XCTAssertNil(deletes.first?.httpBody)
+        XCTAssertNil(deletes.first?.httpBodyStream)
+        XCTAssertEqual(vm.errorMessage, "")
+    }
 }

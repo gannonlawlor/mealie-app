@@ -35,7 +35,7 @@ struct SettingsView: View {
                 Text("Prevents the screen from dimming while viewing a recipe.")
             }
 
-            if authVM.isServerConnected {
+            if authVM.isServerConnected && !addToReminders {
                 Section {
                     Picker("Default Shopping List", selection: $defaultListId) {
                         Text("Ask Every Time").tag("")
@@ -60,7 +60,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("Add to iOS Reminders", isOn: $addToReminders)
+                Toggle("Use Reminders for Groceries", isOn: $addToReminders)
                     .onChange(of: addToReminders) { _, newValue in
                         AppSettings.shared.addToReminders = newValue
                         if newValue {
@@ -74,7 +74,7 @@ struct SettingsView: View {
                         }
                     }
             } footer: {
-                Text("When adding ingredients to a shopping list, also add them to your Reminders grocery list.")
+                Text("Ingredients you long-press in a recipe go to your Reminders grocery list instead of a Mealie shopping list, and the Shopping tab takes you to Reminders.")
             }
 
             if authVM.isLocalMode {

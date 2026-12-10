@@ -55,7 +55,8 @@ public class AppSettings: @unchecked Sendable {
     private let themeKey = "mealie_app_theme"
     private let appIconKey = "mealie_app_icon"
     private let keepAwakeKey = "mealie_keep_screen_awake"
-    private let addToRemindersKey = "mealie_add_to_reminders"
+    /// Public so views can observe it with `@AppStorage` (UserDefaults.standard).
+    public static let addToRemindersKey = "mealie_add_to_reminders"
     private let defaultShoppingListIdKey = "mealie_default_shopping_list_id"
     private let defaultShoppingListNameKey = "mealie_default_shopping_list_name"
     private let iCloudSyncKey = "mealie_icloud_sync"
@@ -94,8 +95,8 @@ public class AppSettings: @unchecked Sendable {
     }
 
     public var addToReminders: Bool {
-        get { UserDefaults.standard.bool(forKey: addToRemindersKey) }
-        set { UserDefaults.standard.set(newValue, forKey: addToRemindersKey) }
+        get { UserDefaults.standard.bool(forKey: Self.addToRemindersKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.addToRemindersKey) }
     }
 
     public var defaultShoppingListId: String? {

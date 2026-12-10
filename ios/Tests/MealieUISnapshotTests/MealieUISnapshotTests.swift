@@ -175,6 +175,26 @@ final class MealieUISnapshotTests: XCTestCase {
         assertDeviceSnapshot(of: view, config: phone)
     }
 
+    func testRemindersGroceryView() {
+        let listId = Fixtures.shoppingListId
+        LocalGroceryStore.shared.clearPendingItems(forListId: listId)
+        LocalGroceryStore.shared.addPendingItem(
+            PendingGroceryItem(shoppingListId: listId, note: "2 tbsp olive oil"),
+            forListId: listId
+        )
+        addTeardownBlock {
+            LocalGroceryStore.shared.clearPendingItems(forListId: listId)
+        }
+
+        let shoppingVM = ShoppingViewModel()
+        shoppingVM.refreshPendingCounts()
+
+        let view = NavigationStack {
+            RemindersGroceryView(shoppingVM: shoppingVM)
+        }
+        assertDeviceSnapshot(of: view, config: phone)
+    }
+
     // MARK: - Settings
 
     func testSettingsViewLocalMode() {

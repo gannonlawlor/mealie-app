@@ -173,8 +173,7 @@ class MealieApi(
     override suspend fun updateShoppingListItem(item: ShoppingListItem) =
         service.updateShoppingListItems(listOf(item))
 
-    override suspend fun deleteShoppingListItem(id: String) =
-        service.deleteShoppingListItems(listOf(mapOf("itemId" to id)))
+    override suspend fun deleteShoppingListItem(id: String) = service.deleteShoppingListItem(id)
 
     companion object {
         const val IMAGE_TINY_ORIGINAL = "tiny-original.webp"

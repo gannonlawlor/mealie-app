@@ -64,7 +64,9 @@ public struct ContentView: View {
                 recipeVM.loadOfflineIds()
                 Task { await recipeVM.refreshRecipes() }
                 // Shopping items added while offline go up as soon as the app is back.
-                Task { await shoppingVM.syncPendingItems() }
+                if !AppSettings.shared.addToReminders {
+                    Task { await shoppingVM.syncPendingItems() }
+                }
             } else {
                 recipeVM.loadFavorites(user: nil)
             }
@@ -84,7 +86,9 @@ public struct ContentView: View {
                     await recipeVM.loadRecipes(reset: true)
                     await recipeVM.refreshRecipes()
                 }
-                Task { await shoppingVM.syncPendingItems() }
+                if !AppSettings.shared.addToReminders {
+                    Task { await shoppingVM.syncPendingItems() }
+                }
             } else {
                 if selectedTab == .mealPlan || selectedTab == .shopping {
                     selectedTab = .recipes
@@ -116,7 +120,7 @@ public struct ContentView: View {
                     await processShareImports()
                     if authVM.isServerConnected { await recipeVM.refreshRecipes() }
                 }
-                if authVM.isServerConnected {
+                if authVM.isServerConnected && !AppSettings.shared.addToReminders {
                     Task { await shoppingVM.syncPendingItems() }
                 }
             }
@@ -186,9 +190,7 @@ public struct ContentView: View {
                     Label("Meal Plan", systemImage: "calendar")
                 }
 
-                NavigationStack {
-                    ShoppingListsView(shoppingVM: shoppingVM)
-                }
+                ShoppingTabView(shoppingVM: shoppingVM, isWideLayout: false)
                 .tag(AppTab.shopping)
                 .tabItem {
                     Label("Shopping", systemImage: "cart")
@@ -222,7 +224,7 @@ public struct ContentView: View {
                     }
 
                 case .shopping:
-                    ShoppingSplitView(shoppingVM: shoppingVM)
+                    ShoppingTabView(shoppingVM: shoppingVM, isWideLayout: true)
                 case .settings:
                     NavigationStack {
                         SettingsView(authVM: authVM, shoppingVM: shoppingVM, onThemeChange: { appTheme = $0 })

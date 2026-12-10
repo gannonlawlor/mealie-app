@@ -21,6 +21,7 @@ struct RecipeDetailView: View {
 
     @State private var recipeToPrint: Recipe?
     @State private var recipeToShare: RecipePDFFile?
+    @State private var groceryAddError: (message: String, detail: String)?
 
     var body: some View {
         Group {
@@ -133,7 +134,7 @@ struct RecipeDetailView: View {
             }
         }
         .task {
-            if !recipeVM.isLocalMode && shoppingVM.shoppingLists.isEmpty {
+            if !recipeVM.isLocalMode && !AppSettings.shared.addToReminders && shoppingVM.shoppingLists.isEmpty {
                 await shoppingVM.loadShoppingLists()
             }
         }
@@ -155,6 +156,14 @@ struct RecipeDetailView: View {
             }
         }
         .sensoryFeedback(.success, trigger: shoppingVM.addedItemCount)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let groceryAddError {
+                ErrorBanner(message: groceryAddError.message, detail: groceryAddError.detail) {
+                    self.groceryAddError = nil
+                }
+                .padding(.top, 4)
+            }
+        }
         .onAppear {
             if AppSettings.shared.keepScreenAwake {
                 UIApplication.shared.isIdleTimerDisabled = true
@@ -413,7 +422,9 @@ struct RecipeDetailView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityActions {
                         if !recipeVM.isLocalMode {
-                            Button("Add to shopping list") { addIngredient(ingredient) }
+                            Button(AppSettings.shared.addToReminders ? "Add to Reminders" : "Add to shopping list") {
+                                addIngredient(ingredient)
+                            }
                         }
                     }
                     .onLongPressGesture(minimumDuration: 0.5, pressing: { pressing in
@@ -443,6 +454,15 @@ struct RecipeDetailView: View {
 
     func addIngredient(_ ingredient: RecipeIngredient) {
         guard !recipeVM.isLocalMode else { return }
+        if AppSettings.shared.addToReminders {
+            // Reminders is the grocery list: no list picker, nothing sent to Mealie.
+            Task {
+                if let failure = await shoppingVM.addIngredientToReminders(ingredient) {
+                    groceryAddError = failure
+                }
+            }
+            return
+        }
         if let listID = AppSettings.shared.defaultShoppingListId, !listID.isEmpty {
             addIngredient(ingredient, toListId: listID)
         } else {
@@ -529,13 +549,6 @@ struct RecipeDetailView: View {
     /// waits on (or fails because of) the network.
     func addIngredient(_ ingredient: RecipeIngredient, toListId listId: String) {
         shoppingVM.addIngredient(listId: listId, ingredient: ingredient)
-        #if canImport(EventKit)
-        if AppSettings.shared.addToReminders {
-            Task {
-                let _ = await RemindersService.shared.addToGroceryList(text: ingredient.displayText)
-            }
-        }
-        #endif
     }
 
     func formatDuration(_ iso: String) -> String {

@@ -74,7 +74,8 @@ a feature, add it to both, and keep user-facing strings consistent across platfo
   `start_date`/`end_date` are snake_case; `MealPlanEntry.id` is **Int**;
   `RecipeSettings.public` → `isPublic`
 - Shopping item update: `PUT /api/households/shopping/items` with a **list** body;
-  delete body is `[{"itemId": id}]`; create-recipe endpoints return a bare JSON string (slug)
+  delete is `DELETE /api/households/shopping/items/{id}` (Mealie ignores a DELETE body, so a
+  body-only delete returns 200 and removes nothing); create-recipe endpoints return a bare JSON string (slug)
 - Images: `GET /api/media/recipes/{id}/images/{tiny-original.webp|min-original.webp}`
 - 401 handling: refresh token → re-login with saved credentials → retry once → soft logout
 

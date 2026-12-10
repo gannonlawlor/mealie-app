@@ -14,21 +14,37 @@ private let logger = Log(category: "Shopping")
     public var pendingItemCounts: [String: Int] = [:]
     public var pendingItemsByList: [String: [PendingGroceryItem]] = [:]
     public var isSyncing: Bool = false
+    public var isMovingToReminders: Bool = false
     public var syncMessage: String = ""
     private var resyncRequested = false
     private var activeSyncTask: Task<Void, Never>?
 
     private let api: MealieAPI
     private let groceryStore: LocalGroceryStore
+    private let reminders: (any GroceryReminderWriting)?
+    private let isRemindersMode: @MainActor () -> Bool
 
     public init() {
         api = .shared
         groceryStore = .shared
+        #if canImport(EventKit)
+        reminders = RemindersService.shared
+        #else
+        reminders = nil
+        #endif
+        isRemindersMode = { AppSettings.shared.addToReminders }
         refreshPendingCounts()
     }
-    init(api: MealieAPI, groceryStore: LocalGroceryStore) {
+    init(
+        api: MealieAPI,
+        groceryStore: LocalGroceryStore,
+        reminders: (any GroceryReminderWriting)? = nil,
+        isRemindersMode: @escaping @MainActor () -> Bool = { false }
+    ) {
         self.api = api
         self.groceryStore = groceryStore
+        self.reminders = reminders
+        self.isRemindersMode = isRemindersMode
         refreshPendingCounts()
     }
 
@@ -78,11 +94,89 @@ private let logger = Log(category: "Shopping")
         return Task { await syncPendingItems() }
     }
 
+    /// When Reminders is the grocery list, an ingredient goes only to Reminders: nothing
+    /// is queued for, or uploaded to, a Mealie shopping list. Returns a message to show
+    /// when it could not be added (the underlying error is logged).
+    public func addIngredientToReminders(_ ingredient: RecipeIngredient) async -> (message: String, detail: String)? {
+        guard let reminders else {
+            logger.error("Reminders are not available on this platform")
+            return ("Reminders isn't available on this device.", "")
+        }
+        do {
+            try await reminders.addToGroceryList(text: ingredient.displayText)
+            addedItemCount += 1
+            return nil
+        } catch RemindersError.accessDenied {
+            logger.error("Failed to add to Reminders: access denied")
+            return ("Couldn't add to Reminders. Allow access to Reminders in the Settings app.", "")
+        } catch {
+            logger.error("Failed to add to Reminders: \(error)")
+            return ("Couldn't add to Reminders.", AppEnvironment.errorDetail(error))
+        }
+    }
+
+    /// Moves every item still saved on this device into the user's Reminders grocery
+    /// list, removing each one from the local queue as soon as it is saved. Stops on
+    /// the first failure so nothing is lost or duplicated on retry. Returns the number
+    /// of items moved.
+    @discardableResult
+    public func movePendingItemsToReminders() async -> Int {
+        guard !isMovingToReminders else { return 0 }
+        let all = groceryStore.loadAllPending()
+        let items = all.keys.sorted().flatMap { listId in
+            (all[listId] ?? []).map { (listId: listId, item: $0) }
+        }
+        guard !items.isEmpty else { return 0 }
+
+        guard let reminders else {
+            logger.error("Reminders are not available on this platform")
+            errorMessage = "Reminders isn't available on this device."
+            errorDetail = ""
+            return 0
+        }
+
+        activeSyncTask?.cancel()
+        isMovingToReminders = true
+        errorMessage = ""
+        errorDetail = ""
+        defer {
+            isMovingToReminders = false
+            refreshPendingCounts()
+        }
+
+        var moved = 0
+        for entry in items {
+            guard groceryStore.contains(itemID: entry.item.id, forListId: entry.listId) else {
+                continue
+            }
+            do {
+                try await reminders.addToGroceryList(text: entry.item.note)
+                groceryStore.acknowledge(itemID: entry.item.id, forListId: entry.listId)
+                moved += 1
+                refreshPendingCounts()
+            } catch RemindersError.accessDenied {
+                logger.error("Failed to move pending item to Reminders: access denied")
+                errorMessage = "Couldn't add to Reminders. Allow access to Reminders in the Settings app."
+                errorDetail = ""
+                return moved
+            } catch {
+                logger.error("Failed to move pending item to Reminders: \(error)")
+                errorMessage = moved > 0
+                    ? "Moved \(moved) of \(items.count) items to Reminders."
+                    : "Couldn't move items to Reminders."
+                errorDetail = AppEnvironment.errorDetail(error)
+                return moved
+            }
+        }
+        return moved
+    }
+
     /// Uploads every item still waiting on this device, across all lists.
     /// Runs automatically after an add and whenever the server proves reachable;
     /// pass `forListId` for a user-requested sync so the outcome for that list is
     /// reported (`syncMessage` on success, `errorMessage` when nothing went up).
     public func syncPendingItems(forListId announcedListId: String? = nil) async {
+        guard !isMovingToReminders else { return }
         guard !isSyncing else {
             // The running drain picks up whatever was added in the meantime.
             resyncRequested = true
@@ -208,8 +302,10 @@ private let logger = Log(category: "Shopping")
     }
 
     /// The server just answered, so anything still waiting on this device can go up.
+    /// Suppressed while Reminders mode is on so leftover items stay put until the user
+    /// moves them to Reminders or deletes them.
     private func syncPendingItemsInBackground() {
-        guard !isSyncing, groceryStore.totalPendingCount() > 0 else { return }
+        guard !isSyncing, !isMovingToReminders, !isRemindersMode(), groceryStore.totalPendingCount() > 0 else { return }
         Task { await syncPendingItems() }
     }
 

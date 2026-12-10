@@ -24,7 +24,6 @@ import retrofit2.http.DELETE
 import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
-import retrofit2.http.HTTP
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -155,7 +154,10 @@ interface MealieService {
     @PUT("api/households/shopping/items")
     suspend fun updateShoppingListItems(@Body body: List<ShoppingListItem>)
 
-    /** Body is `[{"itemId": id}]`. */
-    @HTTP(method = "DELETE", path = "api/households/shopping/items", hasBody = true)
-    suspend fun deleteShoppingListItems(@Body body: List<Map<String, String>>)
+    /**
+     * Mealie reads item ids only from the path (or an `ids` query param) and ignores any
+     * request body: a body-only bulk delete returns 200 while deleting nothing.
+     */
+    @DELETE("api/households/shopping/items/{id}")
+    suspend fun deleteShoppingListItem(@Path("id") id: String)
 }

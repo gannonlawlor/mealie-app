@@ -480,8 +480,10 @@ public class MealieAPI: @unchecked Sendable {
         let _ = try await performRaw(request)
     }
 
+    /// Mealie reads item ids only from the path (or an `ids` query param) and ignores any
+    /// request body: a body-only bulk delete returns 200 while deleting nothing.
     public func deleteShoppingListItem(id: String) async throws {
-        let request = try buildRequest(method: "DELETE", path: "/api/households/shopping/items", body: try JSONEncoder().encode([["itemId": id]]))
+        let request = try buildRequest(method: "DELETE", path: "/api/households/shopping/items/\(id)")
         let _ = try await performRaw(request)
     }
 }

@@ -69,12 +69,17 @@ Both apps must compile, keep the current feature set, and carry unit tests.
 - **Offline-safe ingredient adds** (no setting): every long-press add is saved on-device
   first and uploaded in the background; anything the server can't take yet shows under
   "Waiting to Sync" in that list and is retried automatically ("Sync Now" forces a retry).
-- iOS-only: also add to Reminders grocery list (EventKit).
+- iOS-only: **Use Reminders for Groceries** (EventKit). When on, Reminders *is* the grocery
+  list: long-press adds the ingredient only to the Reminders list whose name contains
+  "grocer" (else the default list), with no list picker and nothing sent to Mealie. The
+  Shopping tab becomes "Groceries": an "Open Reminders" button, a separate "Saved on This
+  Device" section for any leftover local items (with "Move to Reminders" and delete),
+  and a link to the Mealie lists. Background Mealie uploads are paused while this is on.
 
 ### Settings
 - Theme system/light/dark; keep screen awake (recipe detail); default shopping list;
   profile + server info + synced-recipe count; sign out / connect to server;
-  local-mode recipe count. iOS-only: Reminders toggle, iCloud sync (SwiftData + CloudKit).
+  local-mode recipe count. iOS-only: Use Reminders for Groceries toggle (hides the default-list picker), iCloud sync (SwiftData + CloudKit).
 
 ### Platform integration
 - iOS: Share extension imports against the server itself (session lives in the App Group)
@@ -92,7 +97,7 @@ Both apps must compile, keep the current feature set, and carry unit tests.
 - `MealPlanEntry.id` is **Int**; every other id is a String/UUID.
 - `RecipeSettings.public` maps to `isPublic`.
 - Shopping item update is `PUT /api/households/shopping/items` with a **list** body;
-  delete takes body `[{"itemId": id}]`.
+  delete is `DELETE /api/households/shopping/items/{id}` (Mealie ignores a DELETE body).
 - Create-recipe endpoints return a bare JSON string (the slug).
 - All model fields must tolerate missing/null keys.
 
