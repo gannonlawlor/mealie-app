@@ -57,6 +57,14 @@ public class LocalGroceryStore: @unchecked Sendable {
         save(all)
     }
 
+    public func contains(itemID: String, forListId listId: String) -> Bool {
+        return (loadAllPending()[listId] ?? []).contains { $0.id == itemID }
+    }
+
+    public func removePendingItem(id itemID: String, forListId listId: String) {
+        acknowledge(itemID: itemID, forListId: listId)
+    }
+
     public func acknowledge(itemID: String, forListId listId: String) {
         var all = loadAllPending()
         let remaining = (all[listId] ?? []).filter { $0.id != itemID }

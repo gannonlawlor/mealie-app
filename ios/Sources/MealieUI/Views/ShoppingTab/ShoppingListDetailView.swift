@@ -16,7 +16,7 @@ struct ShoppingListDetailView: View {
     }
 
     var pendingItems: [PendingGroceryItem] {
-        LocalGroceryStore.shared.pendingItems(forListId: listId)
+        shoppingVM.pendingItems(forListId: listId)
     }
 
     var body: some View {
@@ -77,7 +77,7 @@ struct ShoppingListDetailView: View {
                     // Items saved on this device that haven't reached the server yet
                     if !pendingItems.isEmpty {
                         Section {
-                            ForEach(Array(pendingItems.enumerated()), id: \.offset) { index, item in
+                            ForEach(pendingItems) { item in
                                 HStack(spacing: 12) {
                                     Image(systemName: "arrow.up.circle")
                                         .foregroundStyle(.orange)
@@ -89,13 +89,13 @@ struct ShoppingListDetailView: View {
                                     Spacer()
 
                                     Button(action: {
-                                        LocalGroceryStore.shared.removePendingItem(atIndex: index, forListId: listId)
-                                        shoppingVM.refreshPendingCounts()
+                                        shoppingVM.removePendingItem(id: item.id, forListId: listId)
                                     }) {
                                         Image(systemName: "trash")
                                             .font(.caption)
                                             .foregroundStyle(.red)
                                     }
+                                    .buttonStyle(.borderless)
                                 }
                             }
 
@@ -192,6 +192,7 @@ struct ShoppingListDetailView: View {
                     Spacer()
                 }
             }
+            .buttonStyle(.plain)
             .accessibilityValue(item.checked == true ? "Completed" : "To buy")
             .accessibilityHint(item.checked == true ? "Mark as to buy" : "Mark as completed")
 
@@ -202,6 +203,7 @@ struct ShoppingListDetailView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
+            .buttonStyle(.borderless)
         }
     }
 }

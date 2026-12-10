@@ -74,14 +74,21 @@ public class MealieAPI: @unchecked Sendable {
         return URL(string: urlString)
     }
 
+    private static func defaultTimeout(method: String, path: String) -> TimeInterval {
+        if path == "/api/recipes/create/url" {
+            return 60
+        }
+        if method == "POST" && path == "/api/households/shopping/items" {
+            return 15
+        }
+        return 30
+    }
+
     func buildRequest(method: String, path: String, queryItems: [URLQueryItem]? = nil, body: Data? = nil, contentType: String = "application/json") throws -> URLRequest {
         guard let url = buildURL(path: path, queryItems: queryItems) else {
             throw APIError.invalidURL
         }
-        var request = URLRequest(url: url)
-        if path == "/api/auth/refresh" || path == "/api/users/self" || path == "/api/app/about" {
-            request.timeoutInterval = 30
-        }
+        var request = URLRequest(url: url, timeoutInterval: Self.defaultTimeout(method: method, path: path))
         request.httpMethod = method
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")

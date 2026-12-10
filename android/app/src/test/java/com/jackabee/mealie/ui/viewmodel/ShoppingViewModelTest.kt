@@ -9,6 +9,7 @@ import com.jackabee.mealie.data.model.ShoppingListPaginatedResponse
 import com.jackabee.mealie.data.store.CacheService
 import com.jackabee.mealie.data.store.LocalGroceryStore
 import com.jackabee.mealie.data.store.PendingGroceryItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -375,5 +376,66 @@ class ShoppingViewModelTest {
         assertNotNull(env.vm.uiState.value.selectedList)
         assertEquals("Cached", env.vm.uiState.value.selectedList?.name)
         assertEquals("", env.vm.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun `removing pending items updates state and cancels hung sync`() = runTest(mainRule.dispatcher) {
+        val env = env()
+        env.queue("l1", "first")
+        env.queue("l1", "second")
+        env.vm.refreshPendingCounts()
+        assertEquals(listOf("first", "second"), env.vm.pendingItems("l1").map { it.note })
+
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val attempted = mutableListOf<String>()
+        env.api.createShoppingListItemHandler = { item ->
+            attempted += item.note
+            started.complete(Unit)
+            gate.await()
+            ShoppingListItem(id = "created", shoppingListId = item.shoppingListId, note = item.note)
+        }
+
+        env.vm.syncPendingItemsInBackground("l1")
+        started.await()
+        assertTrue(env.vm.uiState.value.isSyncing)
+
+        val items = env.vm.pendingItems("l1")
+        env.vm.removePendingItem(items[1].id, "l1")
+        assertEquals(listOf("first"), env.vm.pendingItems("l1").map { it.note })
+
+        env.vm.removePendingItem(items[0].id, "l1")
+        assertTrue(env.vm.pendingItems("l1").isEmpty())
+
+        advanceUntilIdle()
+        assertFalse(env.vm.uiState.value.isSyncing)
+        assertEquals(listOf("first"), attempted)
+    }
+
+    @Test
+    fun `gateway and missing-list errors stop redundant pending uploads`() = runTest(mainRule.dispatcher) {
+        val env = env()
+        env.queue("l1", "a1")
+        env.queue("l1", "a2")
+        env.queue("l2", "b1")
+
+        var attempts = 0
+        env.api.createShoppingListItemHandler = { attempts++; throw httpException(503, "down") }
+        env.vm.syncPendingItems()
+        assertEquals(1, attempts)
+        assertEquals(3, env.groceryStore.totalPendingCount())
+        assertFalse(env.vm.uiState.value.isSyncing)
+
+        val posted = mutableListOf<String>()
+        env.api.createShoppingListItemHandler = { item ->
+            posted += item.note
+            if (item.shoppingListId == "l1") throw httpException(404, "missing")
+            ShoppingListItem(id = "created", shoppingListId = item.shoppingListId, note = item.note)
+        }
+        env.vm.syncPendingItems()
+        assertEquals(listOf("a1", "b1"), posted)
+        assertEquals(listOf("a1", "a2"), env.vm.pendingItems("l1").map { it.note })
+        assertTrue(env.vm.pendingItems("l2").isEmpty())
+        assertFalse(env.vm.uiState.value.isSyncing)
     }
 }

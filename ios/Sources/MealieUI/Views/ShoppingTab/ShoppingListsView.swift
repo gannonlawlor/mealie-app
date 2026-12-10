@@ -45,6 +45,7 @@ struct ShoppingListsView: View {
             await shoppingVM.loadShoppingLists()
         }
         .task {
+            shoppingVM.refreshPendingCounts()
             if shoppingVM.shoppingLists.isEmpty {
                 await shoppingVM.loadShoppingLists()
             }
@@ -66,10 +67,13 @@ struct ShoppingListsView: View {
                 ForEach(shoppingVM.shoppingLists) { list in
                     NavigationLink(value: list) {
                         HStack {
+                            let pending = shoppingVM.pendingCount(forListId: list.id ?? "")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(list.name ?? "Untitled")
                                     .font(.headline)
-                                Text("\(list.uncheckedCount) items remaining")
+                                Text(pending > 0
+                                    ? "\(list.uncheckedCount) items remaining · \(pending) waiting to sync"
+                                    : "\(list.uncheckedCount) items remaining")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

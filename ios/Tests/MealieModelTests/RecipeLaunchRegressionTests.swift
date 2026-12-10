@@ -431,4 +431,75 @@ final class RecipeLaunchRegressionTests: XCTestCase {
         XCTAssertTrue(queue.pendingItems(forListId: suite).isEmpty)
         XCTAssertFalse(vm.isSyncing)
     }
+
+    func testRemovingPendingItemUpdatesObservableListAndCancelsHungSync() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        queueItem("first", in: queue)
+        queueItem("second", in: queue)
+        let vm = ShoppingViewModel(api: api, groceryStore: queue)
+        XCTAssertEqual(vm.pendingItems(forListId: suite).map(\.note), ["first", "second"])
+
+        let started = expectation(description: "upload started")
+        var posted: [String] = []
+        LaunchURLProtocol.install { request in
+            XCTAssertEqual(request.timeoutInterval, 15)
+            posted.append(try self.note(request))
+            started.fulfill()
+            try await Task.sleep(nanoseconds: 10_000_000_000)
+            return (200, "{\"id\":\"test-list\"}")
+        }
+
+        let sync = Task { await vm.syncPendingItems(forListId: suite) }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(vm.isSyncing)
+
+        let items = vm.pendingItems(forListId: suite)
+        // Remove the second item first, then the in-flight first item.
+        vm.removePendingItem(id: items[1].id, forListId: suite)
+        XCTAssertEqual(vm.pendingItems(forListId: suite).map(\.note), ["first"])
+        XCTAssertEqual(vm.pendingCount(forListId: suite), 1)
+
+        vm.removePendingItem(id: items[0].id, forListId: suite)
+        XCTAssertTrue(vm.pendingItems(forListId: suite).isEmpty)
+        XCTAssertEqual(vm.pendingCount(forListId: suite), 0)
+
+        await sync.value
+        XCTAssertFalse(vm.isSyncing)
+        XCTAssertEqual(posted, ["first"])
+    }
+
+    func testGatewayAndMissingListErrorsStopRedundantPendingUploads() async throws {
+        let queue = LocalGroceryStore(defaults: defaults)
+        let listA = "\(suite)-a"
+        let listB = "\(suite)-b"
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: listA, note: "a1"), forListId: listA)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: listA, note: "a2"), forListId: listA)
+        queue.addPendingItem(PendingGroceryItem(shoppingListId: listB, note: "b1"), forListId: listB)
+        let vm = ShoppingViewModel(api: api, groceryStore: queue)
+
+        // 503 stops the whole drain on the first attempt.
+        var attempts = 0
+        LaunchURLProtocol.install { _ in
+            attempts += 1
+            return (503, "{}")
+        }
+        await vm.syncPendingItems()
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(queue.totalPendingCount(), 3)
+        XCTAssertFalse(vm.isSyncing)
+
+        // 404 skips the remaining items for listA, but still uploads listB.
+        var postedNotes: [String] = []
+        LaunchURLProtocol.install { request in
+            let note = try self.note(request)
+            postedNotes.append(note)
+            if note.hasPrefix("a") { return (404, "{}") }
+            return (200, "{\"id\":\"created\"}")
+        }
+        await vm.syncPendingItems()
+        XCTAssertEqual(postedNotes, ["a1", "b1"])
+        XCTAssertEqual(vm.pendingItems(forListId: listA).map(\.note), ["a1", "a2"])
+        XCTAssertTrue(vm.pendingItems(forListId: listB).isEmpty)
+        XCTAssertFalse(vm.isSyncing)
+    }
 }

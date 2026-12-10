@@ -12,30 +12,54 @@ private let logger = Log(category: "Shopping")
     public var newItemNote: String = ""
     public var addedItemCount: Int = 0
     public var pendingItemCounts: [String: Int] = [:]
+    public var pendingItemsByList: [String: [PendingGroceryItem]] = [:]
     public var isSyncing: Bool = false
     public var syncMessage: String = ""
     private var resyncRequested = false
+    private var activeSyncTask: Task<Void, Never>?
 
     private let api: MealieAPI
     private let groceryStore: LocalGroceryStore
 
-    public init() { api = .shared; groceryStore = .shared }
+    public init() {
+        api = .shared
+        groceryStore = .shared
+        refreshPendingCounts()
+    }
     init(api: MealieAPI, groceryStore: LocalGroceryStore) {
         self.api = api
         self.groceryStore = groceryStore
+        refreshPendingCounts()
     }
 
     public func refreshPendingCounts() {
         let all = groceryStore.loadAllPending()
-        var counts: [String: Int] = [:]
-        for (key, items) in all {
-            counts[key] = items.count
-        }
-        pendingItemCounts = counts
+        pendingItemsByList = all
+        pendingItemCounts = all.mapValues(\.count)
+    }
+
+    public func pendingItems(forListId listId: String) -> [PendingGroceryItem] {
+        return pendingItemsByList[listId] ?? []
     }
 
     public func pendingCount(forListId listId: String) -> Int {
         return pendingItemCounts[listId] ?? 0
+    }
+
+    public func removePendingItem(id: String, forListId listId: String) {
+        groceryStore.removePendingItem(id: id, forListId: listId)
+        refreshPendingCounts()
+        if groceryStore.totalPendingCount() == 0 {
+            activeSyncTask?.cancel()
+        }
+    }
+
+    public func clearPendingItems(forListId listId: String) {
+        groceryStore.clearPendingItems(forListId: listId)
+        refreshPendingCounts()
+        if groceryStore.totalPendingCount() == 0 {
+            activeSyncTask?.cancel()
+        }
     }
 
     /// Saves the ingredient on this device, then uploads it in the background.
@@ -68,73 +92,118 @@ private let logger = Log(category: "Shopping")
 
         isSyncing = true
         if announcedListId != nil { syncMessage = "" }
-        var attempted = Set<String>()
-        var uploaded: [String: Int] = [:]
-        var lastError: Error?
-        var serverReachable = true
 
-        repeat {
-            resyncRequested = false
-            let all = groceryStore.loadAllPending()
-            pass: for listId in all.keys.sorted() {
-                for item in all[listId] ?? [] where !attempted.contains(item.id) {
-                    attempted.insert(item.id)
-                    let createItem = CreateShoppingListItem(
-                        shoppingListId: listId,
-                        note: item.note,
-                        quantity: item.quantity
-                    )
-                    do {
-                        let _ = try await api.createShoppingListItem(createItem)
-                        groceryStore.acknowledge(itemID: item.id, forListId: listId)
-                        uploaded[listId, default: 0] += 1
-                    } catch {
-                        logger.error("Failed to sync pending item: \(error)")
-                        lastError = error
-                        if Self.blocksFurtherUploads(error) {
-                            // Offline or signed out: the rest would fail the same way.
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            var uploaded: [String: Int] = [:]
+            var lastError: Error?
+            var didFinishDrain = false
+            defer {
+                if !didFinishDrain {
+                    self.resyncRequested = false
+                    self.isSyncing = false
+                    self.activeSyncTask = nil
+                    self.refreshPendingCounts()
+                }
+            }
+
+            var attempted = Set<String>()
+            var serverReachable = true
+
+            repeat {
+                resyncRequested = false
+                let all = groceryStore.loadAllPending()
+                pass: for listId in all.keys.sorted() {
+                    for item in all[listId] ?? [] where !attempted.contains(item.id) {
+                        if Task.isCancelled {
                             serverReachable = false
                             break pass
                         }
+                        // Skip items removed by the user while an earlier upload was in flight.
+                        guard groceryStore.contains(itemID: item.id, forListId: listId) else {
+                            continue
+                        }
+                        attempted.insert(item.id)
+                        let createItem = CreateShoppingListItem(
+                            shoppingListId: listId,
+                            note: item.note,
+                            quantity: item.quantity
+                        )
+                        do {
+                            let _ = try await api.createShoppingListItem(createItem)
+                            groceryStore.acknowledge(itemID: item.id, forListId: listId)
+                            uploaded[listId, default: 0] += 1
+                            refreshPendingCounts()
+                        } catch {
+                            logger.error("Failed to sync pending item: \(error)")
+                            lastError = error
+                            if Self.blocksFurtherUploads(error) {
+                                // Offline, signed out, or server unavailable: the rest would fail the same way.
+                                serverReachable = false
+                                break pass
+                            }
+                            if Self.blocksListUploads(error) {
+                                break
+                            }
+                        }
                     }
                 }
+            } while resyncRequested && serverReachable && !Task.isCancelled
+
+            let retryAfterCancel = Task.isCancelled && resyncRequested && groceryStore.totalPendingCount() > 0
+            didFinishDrain = true
+            resyncRequested = false
+            isSyncing = false
+            activeSyncTask = nil
+            refreshPendingCounts()
+
+            if let announcedListId, uploaded[announcedListId] != nil || groceryStore.pendingCount(forListId: announcedListId) > 0 {
+                let successCount = uploaded[announcedListId] ?? 0
+                let total = successCount + groceryStore.pendingCount(forListId: announcedListId)
+                if successCount == 0 {
+                    errorMessage = "Couldn't sync items. They'll be retried automatically."
+                    errorDetail = lastError.map { AppEnvironment.errorDetail($0) } ?? ""
+                } else if successCount == total {
+                    syncMessage = successCount == 1 ? "Uploaded 1 item" : "Uploaded \(successCount) items"
+                } else {
+                    syncMessage = "Uploaded \(successCount)/\(total) items"
+                }
             }
-        } while resyncRequested && serverReachable
 
-        resyncRequested = false
-        isSyncing = false
-        refreshPendingCounts()
+            if retryAfterCancel {
+                syncPendingItemsInBackground()
+                return
+            }
 
-        if let announcedListId, uploaded[announcedListId] != nil || groceryStore.pendingCount(forListId: announcedListId) > 0 {
-            let successCount = uploaded[announcedListId] ?? 0
-            let total = successCount + groceryStore.pendingCount(forListId: announcedListId)
-            if successCount == 0 {
-                errorMessage = "Couldn't sync items. They'll be retried automatically."
-                errorDetail = lastError.map { AppEnvironment.errorDetail($0) } ?? ""
-            } else if successCount == total {
-                syncMessage = successCount == 1 ? "Uploaded 1 item" : "Uploaded \(successCount) items"
-            } else {
-                syncMessage = "Uploaded \(successCount)/\(total) items"
+            // Show the new items if the list they landed on is the one on screen.
+            if let announcedListId, uploaded[announcedListId] != nil {
+                await loadShoppingList(id: announcedListId, triggerPendingSync: false)
+            } else if let selectedId = selectedList?.id, uploaded[selectedId] != nil {
+                await loadShoppingList(id: selectedId, triggerPendingSync: false)
             }
         }
-
-        // Show the new items if the list they landed on is the one on screen.
-        if let announcedListId, uploaded[announcedListId] != nil {
-            await loadShoppingList(id: announcedListId)
-        } else if let selectedId = selectedList?.id, uploaded[selectedId] != nil {
-            await loadShoppingList(id: selectedId)
-        }
+        activeSyncTask = task
+        await task.value
     }
 
-    /// Connectivity and sign-in failures apply to every queued item, so the drain stops.
+    /// Connectivity, sign-in, and availability failures apply to every queued item, so the drain stops.
     private static func blocksFurtherUploads(_ error: Error) -> Bool {
         if error is URLError || error is CancellationError { return true }
         if let apiError = error as? APIError {
             switch apiError {
             case .unauthorized, .invalidURL, .networkError: return true
-            case .serverError, .decodingError, .noData: return false
+            case .serverError(let code, _):
+                return code == 401 || code == 403 || code == 408 || code == 429
+                    || code == 502 || code == 503 || code == 504
+            case .decodingError, .noData: return false
             }
         }
+        return false
+    }
+
+    /// A missing list applies to every queued item targeting that list.
+    private static func blocksListUploads(_ error: Error) -> Bool {
+        if case .serverError(404, _) = error as? APIError { return true }
         return false
     }
 
@@ -169,7 +238,7 @@ private let logger = Log(category: "Shopping")
         }
     }
 
-    public func loadShoppingList(id: String) async {
+    public func loadShoppingList(id: String, triggerPendingSync: Bool = true) async {
         if let cached = CacheService.shared.loadShoppingListDetail(id: id) {
             selectedList = cached
         }
@@ -179,8 +248,14 @@ private let logger = Log(category: "Shopping")
             let list = try await api.getShoppingList(id: id)
             selectedList = list
             CacheService.shared.saveShoppingListDetail(list, id: id)
+            if let index = shoppingLists.firstIndex(where: { $0.id == id }) {
+                shoppingLists[index] = list
+                CacheService.shared.saveShoppingLists(shoppingLists)
+            }
             isLoading = false
-            syncPendingItemsInBackground()
+            if triggerPendingSync {
+                syncPendingItemsInBackground()
+            }
         } catch {
             if selectedList == nil {
                 errorMessage = "Failed to load shopping list."

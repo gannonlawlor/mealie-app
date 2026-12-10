@@ -15,6 +15,8 @@ import com.jackabee.mealie.data.store.LocalGroceryStore
 import com.jackabee.mealie.data.store.PendingGroceryItem
 import com.jackabee.mealie.di.AppContainer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,7 @@ data class ShoppingUiState(
     val newItemNote: String = "",
     val addedItemCount: Int = 0,
     val pendingItemCounts: Map<String, Int> = emptyMap(),
+    val pendingItemsByList: Map<String, List<PendingGroceryItem>> = emptyMap(),
     val isSyncing: Boolean = false,
     val syncMessage: String = "",
 )
@@ -54,16 +57,40 @@ class ShoppingViewModel(
     private val _uiState = MutableStateFlow(ShoppingUiState())
     val uiState: StateFlow<ShoppingUiState> = _uiState.asStateFlow()
 
+    init {
+        refreshPendingCounts()
+    }
+
     fun updateNewItemNote(value: String) = _uiState.update { it.copy(newItemNote = value) }
 
     // MARK: Local pending queue
 
     fun refreshPendingCounts() {
-        val counts = groceryStore.loadAllPending().mapValues { (_, items) -> items.size }
-        _uiState.update { it.copy(pendingItemCounts = counts) }
+        val all = groceryStore.loadAllPending()
+        val counts = all.mapValues { (_, items) -> items.size }
+        _uiState.update { it.copy(pendingItemCounts = counts, pendingItemsByList = all) }
     }
 
+    fun pendingItems(listId: String): List<PendingGroceryItem> =
+        _uiState.value.pendingItemsByList[listId].orEmpty()
+
     fun pendingCount(listId: String): Int = _uiState.value.pendingItemCounts[listId] ?: 0
+
+    fun removePendingItem(itemId: String, listId: String) {
+        groceryStore.removePendingItem(itemId, listId)
+        refreshPendingCounts()
+        if (groceryStore.totalPendingCount() == 0) {
+            activeSyncJob?.cancel()
+        }
+    }
+
+    fun clearPendingItems(listId: String) {
+        groceryStore.clearPendingItems(listId)
+        refreshPendingCounts()
+        if (groceryStore.totalPendingCount() == 0) {
+            activeSyncJob?.cancel()
+        }
+    }
 
     /**
      * Saves the ingredient on this device, then uploads it in the background.
@@ -93,6 +120,7 @@ class ShoppingViewModel(
 
     private val uploadMutex = Mutex()
     private var resyncRequested = false
+    private var activeSyncJob: Job? = null
 
     /**
      * Uploads every item still waiting on this device, across all lists.
@@ -107,86 +135,114 @@ class ShoppingViewModel(
             resyncRequested = true
             return
         }
-        val uploaded = mutableMapOf<String, Int>()
-        var lastError: Exception? = null
         var reloadListId: String? = null
-        try {
-            val attempted = mutableSetOf<String>()
-            var serverReachable = true
-            do {
-                resyncRequested = false
-                val all = withContext(ioDispatcher) { groceryStore.loadAllPending() }
-                val todo = all.toSortedMap().flatMap { (listId, items) ->
-                    items.filterNot { it.id in attempted }.map { listId to it }
-                }
-                if (todo.isNotEmpty() && !_uiState.value.isSyncing) {
-                    _uiState.update {
-                        it.copy(isSyncing = true, syncMessage = if (announcedListId != null) "" else it.syncMessage)
+        var retryAfterCancel = false
+        val job = viewModelScope.launch {
+            val uploaded = mutableMapOf<String, Int>()
+            var lastError: Exception? = null
+            try {
+                val attempted = mutableSetOf<String>()
+                var serverReachable = true
+                do {
+                    resyncRequested = false
+                    val all = withContext(ioDispatcher) { groceryStore.loadAllPending() }
+                    val todo = all.toSortedMap().flatMap { (listId, items) ->
+                        items.filterNot { it.id in attempted }.map { listId to it }
                     }
-                }
-                for ((listId, item) in todo) {
-                    attempted += item.id
-                    try {
-                        withContext(ioDispatcher) {
-                            api.createShoppingListItem(CreateShoppingListItem(
-                                shoppingListId = listId, note = item.note, quantity = item.quantity))
-                            groceryStore.acknowledge(item.id, listId)
+                    if (todo.isNotEmpty() && !_uiState.value.isSyncing) {
+                        _uiState.update {
+                            it.copy(isSyncing = true, syncMessage = if (announcedListId != null) "" else it.syncMessage)
                         }
-                        uploaded[listId] = (uploaded[listId] ?: 0) + 1
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        AppLog.w(TAG, "Failed to sync pending item: $e", e)
-                        lastError = e
-                        if (blocksFurtherUploads(e)) {
-                            // Offline or signed out: the rest would fail the same way.
+                    }
+                    val missingLists = mutableSetOf<String>()
+                    for ((listId, item) in todo) {
+                        if (!isActive) {
                             serverReachable = false
                             break
                         }
-                    }
-                }
-            } while (resyncRequested && serverReachable)
-
-            if (announcedListId != null) {
-                val successCount = uploaded[announcedListId] ?: 0
-                val total = successCount + withContext(ioDispatcher) { groceryStore.pendingCount(announcedListId) }
-                when {
-                    total == 0 -> Unit
-                    successCount == 0 -> _uiState.update {
-                        it.copy(
-                            errorMessage = "Couldn't sync items. They'll be retried automatically.",
-                            errorDetail = lastError?.let { e -> errorDetail(e) } ?: "",
-                        )
-                    }
-                    else -> {
-                        val message = when {
-                            successCount != total -> "Uploaded $successCount/$total items"
-                            successCount == 1 -> "Uploaded 1 item"
-                            else -> "Uploaded $successCount items"
+                        if (listId in missingLists) continue
+                        // Skip items removed by the user while an earlier upload was in flight.
+                        val stillPending = withContext(ioDispatcher) { groceryStore.contains(item.id, listId) }
+                        if (!stillPending) continue
+                        attempted += item.id
+                        try {
+                            withContext(ioDispatcher) {
+                                api.createShoppingListItem(CreateShoppingListItem(
+                                    shoppingListId = listId, note = item.note, quantity = item.quantity))
+                                groceryStore.acknowledge(item.id, listId)
+                            }
+                            uploaded[listId] = (uploaded[listId] ?: 0) + 1
+                            refreshPendingCounts()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AppLog.w(TAG, "Failed to sync pending item: $e", e)
+                            lastError = e
+                            if (blocksFurtherUploads(e)) {
+                                // Offline, signed out, or server unavailable: the rest would fail the same way.
+                                serverReachable = false
+                                break
+                            }
+                            if (blocksListUploads(e)) {
+                                missingLists += listId
+                            }
                         }
-                        _uiState.update { it.copy(syncMessage = message) }
+                    }
+                } while (resyncRequested && serverReachable && isActive)
+
+                if (announcedListId != null) {
+                    val successCount = uploaded[announcedListId] ?: 0
+                    val total = successCount + withContext(ioDispatcher) { groceryStore.pendingCount(announcedListId) }
+                    when {
+                        total == 0 -> Unit
+                        successCount == 0 -> _uiState.update {
+                            it.copy(
+                                errorMessage = "Couldn't sync items. They'll be retried automatically.",
+                                errorDetail = lastError?.let { e -> errorDetail(e) } ?: "",
+                            )
+                        }
+                        else -> {
+                            val message = when {
+                                successCount != total -> "Uploaded $successCount/$total items"
+                                successCount == 1 -> "Uploaded 1 item"
+                                else -> "Uploaded $successCount items"
+                            }
+                            _uiState.update { it.copy(syncMessage = message) }
+                        }
                     }
                 }
+                // Show the new items if the list they landed on is the one on screen.
+                val selectedId = _uiState.value.selectedList?.id
+                reloadListId = when {
+                    announcedListId != null && announcedListId in uploaded -> announcedListId
+                    selectedId != null && selectedId in uploaded -> selectedId
+                    else -> null
+                }
+            } finally {
+                retryAfterCancel = !isActive && resyncRequested && groceryStore.totalPendingCount() > 0
+                resyncRequested = false
+                activeSyncJob = null
+                refreshPendingCounts()
+                _uiState.update { it.copy(isSyncing = false) }
+                uploadMutex.unlock()
             }
-            // Show the new items if the list they landed on is the one on screen.
-            val selectedId = _uiState.value.selectedList?.id
-            reloadListId = when {
-                announcedListId != null && announcedListId in uploaded -> announcedListId
-                selectedId != null && selectedId in uploaded -> selectedId
-                else -> null
-            }
-        } finally {
-            resyncRequested = false
-            refreshPendingCounts()
-            _uiState.update { it.copy(isSyncing = false) }
-            uploadMutex.unlock()
         }
-        reloadListId?.let { loadShoppingList(it) }
+        activeSyncJob = job
+        job.join()
+        if (retryAfterCancel) {
+            syncPendingItemsInBackground()
+        } else {
+            reloadListId?.let { loadShoppingList(it, triggerPendingSync = false) }
+        }
     }
 
-    /** Connectivity and sign-in failures apply to every queued item, so the drain stops. */
+    /** Connectivity, sign-in, and availability failures apply to every queued item, so the drain stops. */
     private fun blocksFurtherUploads(e: Exception): Boolean =
-        e is IOException || (e is HttpException && e.code() == 401)
+        e is IOException || (e is HttpException && e.code() in setOf(401, 403, 408, 429, 502, 503, 504))
+
+    /** A missing list applies to every queued item targeting that list. */
+    private fun blocksListUploads(e: Exception): Boolean =
+        e is HttpException && e.code() == 404
 
     /** The server just answered, so anything still waiting on this device can go up. */
     private fun syncPendingAfterServerResponse() {
@@ -224,7 +280,7 @@ class ShoppingViewModel(
         }
     }
 
-    suspend fun loadShoppingList(id: String) {
+    suspend fun loadShoppingList(id: String, triggerPendingSync: Boolean = true) {
         withContext(ioDispatcher) { cache.loadShoppingListDetail(id) }?.let { cached ->
             _uiState.update { it.copy(selectedList = cached) }
         }
@@ -233,8 +289,16 @@ class ShoppingViewModel(
         try {
             val list = withContext(ioDispatcher) { api.getShoppingList(id) }
             withContext(ioDispatcher) { cache.saveShoppingListDetail(list, id) }
-            _uiState.update { it.copy(selectedList = list, isLoading = false) }
-            syncPendingAfterServerResponse()
+            val updatedLists = _uiState.value.shoppingLists.map { existing ->
+                if (existing.id == id) list else existing
+            }
+            if (updatedLists != _uiState.value.shoppingLists) {
+                withContext(ioDispatcher) { cache.saveShoppingLists(updatedLists) }
+            }
+            _uiState.update { it.copy(selectedList = list, shoppingLists = updatedLists, isLoading = false) }
+            if (triggerPendingSync) {
+                syncPendingAfterServerResponse()
+            }
         } catch (e: Exception) {
             AppLog.w(TAG, "Failed to load shopping list: $e", e)
             _uiState.update {

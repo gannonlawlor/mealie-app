@@ -62,6 +62,12 @@ class LocalGroceryStore(
         save(all)
     }
 
+    fun contains(itemId: String, listId: String): Boolean =
+        loadAllPending()[listId].orEmpty().any { it.id == itemId }
+
+    @Synchronized
+    fun removePendingItem(itemId: String, listId: String) = acknowledge(itemId, listId)
+
     @Synchronized
     fun acknowledge(itemId: String, listId: String) {
         val all = loadAllPending().toMutableMap()

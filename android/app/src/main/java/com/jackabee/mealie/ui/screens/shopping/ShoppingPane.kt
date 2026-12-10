@@ -83,6 +83,7 @@ fun ShoppingPane(
     var errorDismissed by remember(state.errorMessage, state.errorDetail) { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        shoppingViewModel.refreshPendingCounts()
         if (shoppingViewModel.uiState.value.shoppingLists.isEmpty()) {
             shoppingViewModel.loadShoppingLists()
         }
@@ -134,8 +135,10 @@ fun ShoppingPane(
                     else -> {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(state.shoppingLists, key = { it.id.orEmpty() }) { list ->
+                                val pendingCount = list.id?.let { state.pendingItemCounts[it] ?: 0 } ?: 0
                                 ShoppingListRow(
                                     list = list,
+                                    pendingCount = pendingCount,
                                     selected = isWideLayout && selectedListId == list.id,
                                     onClick = {
                                         val id = list.id ?: return@ShoppingListRow
@@ -230,6 +233,7 @@ fun ShoppingPane(
 @Composable
 private fun ShoppingListRow(
     list: ShoppingList,
+    pendingCount: Int,
     selected: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit,
@@ -283,7 +287,11 @@ private fun ShoppingListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${list.uncheckedCount} items remaining",
+                    text = if (pendingCount > 0) {
+                        "${list.uncheckedCount} items remaining · $pendingCount waiting to sync"
+                    } else {
+                        "${list.uncheckedCount} items remaining"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

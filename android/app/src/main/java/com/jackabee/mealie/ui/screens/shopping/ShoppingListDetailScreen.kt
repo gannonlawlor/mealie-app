@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -42,15 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.jackabee.mealie.MealieApplication
 import com.jackabee.mealie.data.model.ShoppingListItem
 import com.jackabee.mealie.ui.viewmodel.ShoppingViewModel
 import kotlinx.coroutines.launch
@@ -82,23 +78,15 @@ internal fun ShoppingListDetailContent(
 ) {
     val state by shoppingViewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val groceryStore = (LocalContext.current.applicationContext as MealieApplication)
-        .container.localGroceryStore
 
     var isRefreshing by remember { mutableStateOf(false) }
     var errorDismissed by remember(state.errorMessage, state.errorDetail) { mutableStateOf(false) }
     var syncBannerDismissed by remember(state.syncMessage) { mutableStateOf(false) }
-    var pendingItems by remember(listId) { mutableStateOf(groceryStore.pendingItems(listId)) }
+    val pendingItems = state.pendingItemsByList[listId].orEmpty()
 
     LaunchedEffect(listId) {
         shoppingViewModel.refreshPendingCounts()
         shoppingViewModel.loadShoppingList(listId)
-    }
-
-    // Keep the local pending list in sync whenever the VM's counts change
-    // (after sync, deletes, or items queued from the recipe detail screen).
-    LaunchedEffect(state.pendingItemCounts) {
-        pendingItems = groceryStore.pendingItems(listId)
     }
 
     val listItems = state.selectedList?.listItems.orEmpty()
@@ -224,7 +212,7 @@ internal fun ShoppingListDetailContent(
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         if (pendingItems.isNotEmpty()) {
                             item(key = "header-pending") { SectionHeader("Waiting to Sync") }
-                            itemsIndexed(pendingItems, key = { _, item -> "pending-${item.id}" }) { index, item ->
+                            items(pendingItems, key = { "pending-${it.id}" }) { item ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -243,8 +231,7 @@ internal fun ShoppingListDetailContent(
                                     )
                                     IconButton(
                                         onClick = {
-                                            groceryStore.removePendingItem(index, listId)
-                                            shoppingViewModel.refreshPendingCounts()
+                                            shoppingViewModel.removePendingItem(item.id, listId)
                                         },
                                         modifier = Modifier.size(32.dp),
                                     ) {
