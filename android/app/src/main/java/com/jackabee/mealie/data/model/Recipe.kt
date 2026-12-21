@@ -82,19 +82,35 @@ data class RecipeIngredient(
     val originalText: String? = null,
     val referenceId: String? = null,
 ) {
-    /** Mirrors Swift `displayText`: prefers `display`, else "quantity unit food note". */
+    /** Mirrors Swift `displayText`: prefers `display`, else "quantity unit food note", stripping leading checkboxes. */
     val displayText: String
         get() {
-            if (!display.isNullOrEmpty()) return display
+            if (!display.isNullOrEmpty()) {
+                val cleaned = stripLeadingCheckbox(display)
+                if (cleaned.isNotEmpty()) return cleaned
+            }
             val parts = mutableListOf<String>()
             quantity?.takeIf { it > 0 }?.let { q ->
                 parts.add(if (q % 1.0 == 0.0) q.toInt().toString() else q.toString())
             }
             unit?.name?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
             food?.name?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
-            note?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+            note?.takeIf { it.isNotEmpty() }?.let {
+                val cleanedNote = stripLeadingCheckbox(it)
+                if (cleanedNote.isNotEmpty()) parts.add(cleanedNote)
+            }
             return parts.joinToString(" ")
         }
+
+    companion object {
+        private val LEADING_CHECKBOX_REGEX = Regex(
+            """^(?:[\s\u00A0]*(?:[\u25A0\u25A1\u25A2\u25AB\u25FB\u2610\u2611\u2612\u2B1C][\uFE0E\uFE0F]?[\s\u00A0]*|(?:[-*][\s\u00A0]+)?\[[ xX]\](?:[\s\u00A0]+|$)))+"""
+        )
+
+        /** Strips leading checkbox glyphs (e.g. WP Recipe Maker's `▢`, `☐`, `[ ]`) scraped from recipe sites. */
+        fun stripLeadingCheckbox(text: String): String =
+            LEADING_CHECKBOX_REGEX.replaceFirst(text, "")
+    }
 }
 
 @Serializable

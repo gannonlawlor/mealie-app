@@ -214,7 +214,7 @@ class RecipeUrlParser(
             (obj["recipeIngredient"] as? JsonArray)
                 ?.mapNotNull { it.stringOrNull() }
                 ?.map { rawText ->
-                    val text = decodeHtmlEntities(rawText)
+                    val text = RecipeIngredient.stripLeadingCheckbox(decodeHtmlEntities(rawText))
                     RecipeIngredient(
                         quantity = null, unit = null, food = null,
                         note = text, isFood = false, disableAmount = true,

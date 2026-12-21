@@ -45,29 +45,35 @@ struct EditRecipeView: View {
                 }
                 Section("Image") {
                     if let url = selectedImageURL {
-                        AsyncImage(url: url) { image in
-                            image.resizable().aspectRatio(contentMode: .fill)
-                        } placeholder: {
-                            ProgressView()
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 150)
-                        .clipped()
-                        .cornerRadius(8)
+                        Color.clear
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 150)
+                            .overlay {
+                                AsyncImage(url: url) { image in
+                                    image.resizable().aspectRatio(contentMode: .fill)
+                                } placeholder: {
+                                    ProgressView()
+                                }
+                            }
+                            .clipped()
+                            .cornerRadius(8)
                     } else if let recipeId = recipe.id {
-                        AsyncImage(url: currentImageURL(recipeId: recipeId)) { image in
-                            image.resizable().aspectRatio(contentMode: .fill)
-                        } placeholder: {
-                            Image(systemName: "photo")
-                                .font(.largeTitle)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 100)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 150)
-                        .clipped()
-                        .cornerRadius(8)
+                        Color.clear
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 150)
+                            .overlay {
+                                AsyncImage(url: currentImageURL(recipeId: recipeId)) { image in
+                                    image.resizable().aspectRatio(contentMode: .fill)
+                                } placeholder: {
+                                    Image(systemName: "photo")
+                                        .font(.largeTitle)
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 100)
+                                }
+                            }
+                            .clipped()
+                            .cornerRadius(8)
                     }
 
                     PhotosPicker(selection: $selectedPhoto, matching: .images) {

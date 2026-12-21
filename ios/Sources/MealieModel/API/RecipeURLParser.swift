@@ -170,7 +170,7 @@ public class RecipeURLParser: @unchecked Sendable {
 
         // Ingredients
         let ingredients: [RecipeIngredient]? = (dict["recipeIngredient"] as? [String])?.map { rawText in
-            let text = decodeHTMLEntities(rawText)
+            let text = RecipeIngredient.stripLeadingCheckbox(decodeHTMLEntities(rawText))
             return RecipeIngredient(
                 quantity: nil, unit: nil, food: nil,
                 note: text, isFood: false, disableAmount: true,

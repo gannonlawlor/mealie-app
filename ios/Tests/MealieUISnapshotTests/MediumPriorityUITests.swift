@@ -44,4 +44,35 @@ final class MediumPriorityUITests: XCTestCase {
         assertSnapshot(of: detail.ingredientsSection(ingredients).padding().background(Color.white),
             as: .image(layout: .fixed(width: 390, height: 180)))
     }
+
+    /// Regression test: wide landscape hero images (e.g. 1740x911 social banners where
+    /// aspectRatio > viewportWidth / 250) must stay clipped to the viewport width instead
+    /// of expanding the outer VStack and shifting leading-aligned recipe text off-screen.
+    func testWideLandscapeHeroImageDoesNotWidenDetailLayout() {
+        let wideSize = CGSize(width: 1740, height: 911)
+        let wideImage = UIGraphicsImageRenderer(size: wideSize).image { ctx in
+            UIColor.orange.setFill()
+            ctx.fill(CGRect(origin: .zero, size: wideSize))
+        }
+        let detail = RecipeDetailView(
+            recipeVM: RecipeViewModel(),
+            shoppingVM: ShoppingViewModel(),
+            mealPlanVM: MealPlanViewModel(),
+            slug: "lemon-chickpea-soup"
+        )
+        let viewportWidth: CGFloat = 393
+        let view = VStack(alignment: .leading, spacing: 0) {
+            detail.heroImageFrame {
+                Image(uiImage: wideImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            }
+            Text("Lemon Chickpea Soup")
+                .font(.title)
+                .padding(.horizontal, 16)
+        }
+        let hosting = UIHostingController(rootView: view)
+        let measured = hosting.sizeThatFits(in: CGSize(width: viewportWidth, height: 1000))
+        XCTAssertEqual(measured.width, viewportWidth, accuracy: 1.0)
+    }
 }

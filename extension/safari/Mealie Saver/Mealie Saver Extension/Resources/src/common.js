@@ -108,8 +108,60 @@ const MealieCommon = {
   },
 
   /**
+   * Strip leading checkbox markers (e.g. WP Recipe Maker's `▢`, `☐`, `[ ]`)
+   * that Mealie's server-side scraper sometimes pulls out of HTML ingredient lists.
+   */
+  stripLeadingCheckbox(text) {
+    if (typeof text !== "string") return text;
+    return text.replace(
+      /^(?:[\s\u00A0]*(?:[\u25A0\u25A1\u25A2\u25AB\u25FB\u2610\u2611\u2612\u2B1C][\uFE0E\uFE0F]?[\s\u00A0]*|(?:[-*][\s\u00A0]+)?\[[ xX]\](?:[\s\u00A0]+|$)))+/,
+      ""
+    );
+  },
+
+  /**
+   * Fetch the newly scraped recipe and, if any ingredient carries a leading
+   * checkbox glyph, PATCH the cleaned recipeIngredient list back to Mealie.
+   * Returns true if a PATCH was sent, false if no cleanup was needed.
+   */
+  async cleanRecipeIngredients(settings, slug) {
+    if (!slug) return false;
+    const path = "/api/recipes/" + encodeURIComponent(slug);
+    const recipe = await MealieCommon.mealieFetch(settings, path);
+    if (!recipe || !Array.isArray(recipe.recipeIngredient) || recipe.recipeIngredient.length === 0) {
+      return false;
+    }
+
+    let changed = false;
+    const cleaned = recipe.recipeIngredient.map((ingredient) => {
+      if (!ingredient || typeof ingredient !== "object") return ingredient;
+      const copy = Object.assign({}, ingredient);
+      for (const field of ["display", "note", "originalText"]) {
+        if (typeof copy[field] === "string") {
+          const stripped = MealieCommon.stripLeadingCheckbox(copy[field]);
+          if (stripped !== copy[field]) {
+            copy[field] = stripped;
+            changed = true;
+          }
+        }
+      }
+      return copy;
+    });
+
+    if (!changed) return false;
+
+    await MealieCommon.mealieFetch(settings, path, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipeIngredient: cleaned }),
+    });
+    return true;
+  },
+
+  /**
    * POST /api/recipes/create/url — asks the Mealie server to scrape `pageUrl`.
    * The response body is a bare JSON-encoded string containing the new recipe slug.
+   * Performs a best-effort cleanup pass if Mealie scraped leading checkboxes.
    */
   async createRecipeFromUrl(settings, pageUrl) {
     const slug = await MealieCommon.mealieFetch(settings, "/api/recipes/create/url", {
@@ -117,7 +169,13 @@ const MealieCommon = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: pageUrl, includeTags: true }),
     });
-    return typeof slug === "string" ? slug : String(slug);
+    const recipeSlug = typeof slug === "string" ? slug : String(slug);
+    try {
+      await MealieCommon.cleanRecipeIngredients(settings, recipeSlug);
+    } catch (err) {
+      console.warn("Mealie Recipe Saver: ingredient cleanup skipped for", recipeSlug, err);
+    }
+    return recipeSlug;
   },
 
   /**

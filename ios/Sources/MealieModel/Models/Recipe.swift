@@ -120,15 +120,31 @@ public struct RecipeIngredient: Codable, Sendable, Hashable {
         self.title = title; self.originalText = originalText; self.referenceId = referenceId
     }
 
+    private static let leadingCheckboxRegex = try! NSRegularExpression(
+        pattern: #"^(?:[\s\u00A0]*(?:[\u25A0\u25A1\u25A2\u25AB\u25FB\u2610\u2611\u2612\u2B1C][\uFE0E\uFE0F]?[\s\u00A0]*|(?:[-*][\s\u00A0]+)?\[[ xX]\](?:[\s\u00A0]+|$)))+"#
+    )
+
+    /// Strips leading checkbox glyphs (e.g. WP Recipe Maker's `▢`, `☐`, `[ ]`) scraped from recipe sites.
+    public static func stripLeadingCheckbox(_ text: String) -> String {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return leadingCheckboxRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+    }
+
     public var displayText: String {
-        if let display = display, !display.isEmpty { return display }
+        if let display = display, !display.isEmpty {
+            let cleaned = Self.stripLeadingCheckbox(display)
+            if !cleaned.isEmpty { return cleaned }
+        }
         var parts: [String] = []
         if let q = quantity, q > 0 {
             parts.append(q.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(q)) : String(q))
         }
         if let u = unit?.name, !u.isEmpty { parts.append(u) }
         if let f = food?.name, !f.isEmpty { parts.append(f) }
-        if let n = note, !n.isEmpty { parts.append(n) }
+        if let n = note, !n.isEmpty {
+            let cleanedNote = Self.stripLeadingCheckbox(n)
+            if !cleanedNote.isEmpty { parts.append(cleanedNote) }
+        }
         return parts.joined(separator: " ")
     }
 }

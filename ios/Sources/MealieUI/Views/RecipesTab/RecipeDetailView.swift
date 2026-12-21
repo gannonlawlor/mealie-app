@@ -283,7 +283,7 @@ struct RecipeDetailView: View {
                 }
                 .padding(.horizontal, 16)
             }
-            .frame(width: geo.size.width)
+            .frame(width: geo.size.width, alignment: .leading)
         }
         }
     }
@@ -304,17 +304,24 @@ struct RecipeDetailView: View {
         return URL(string: MealieAPI.shared.recipeImageURL(recipeId: recipeId))
     }
 
+    func heroImageFrame<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        // Keep the layout bounds strictly within the proposed width so wide landscape
+        // images (e.g. 16:9 / 1.91:1 social banners) never widen the parent VStack.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 250)
+            .overlay { content() }
+            .clipped()
+    }
+
     func heroImage(recipeId: String) -> some View {
-        Group {
+        heroImageFrame {
             if let url = heroImageURL(recipeId: recipeId) {
                 AsyncImage(url: url) { image in
                     image.resizable().aspectRatio(contentMode: .fill)
                 } placeholder: { imagePlaceholder }
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 250)
-        .clipped()
     }
 
     var imagePlaceholder: some View {

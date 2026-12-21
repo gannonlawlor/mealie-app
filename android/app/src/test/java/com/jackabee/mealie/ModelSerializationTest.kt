@@ -4,11 +4,13 @@ import com.jackabee.mealie.data.model.AuthToken
 import com.jackabee.mealie.data.model.CreateMealPlan
 import com.jackabee.mealie.data.model.CreateRecipeFromURL
 import com.jackabee.mealie.data.model.CreateShoppingListItem
+import com.jackabee.mealie.data.model.IngredientFood
 import com.jackabee.mealie.data.model.MealPlanEntry
 import com.jackabee.mealie.data.model.MealPlanPaginatedResponse
 import com.jackabee.mealie.data.model.MealType
 import com.jackabee.mealie.data.model.MealieJson
 import com.jackabee.mealie.data.model.Recipe
+import com.jackabee.mealie.data.model.RecipeIngredient
 import com.jackabee.mealie.data.model.RecipePaginatedResponse
 import com.jackabee.mealie.data.model.ShoppingList
 import com.jackabee.mealie.data.model.ShoppingListItem
@@ -215,5 +217,33 @@ class ModelSerializationTest {
             json.encodeToString(CreateRecipeFromURL.serializer(), fromUrl)
         ).jsonObject
         assertTrue(urlJson.containsKey("includeTags"))
+    }
+
+    @Test
+    fun `recipe ingredient displayText strips leading checkboxes`() {
+        val cases = listOf(
+            "\u25A2 2 tablespoons extra-virgin olive oil" to "2 tablespoons extra-virgin olive oil",
+            "\u2610 1 bunch scallions, chopped" to "1 bunch scallions, chopped",
+            "\u2610\u00A03 cups cooked chickpeas" to "3 cups cooked chickpeas",
+            "  \u25A1  1 cup flour" to "1 cup flour",
+            "\u2611\uFE0F 2 eggs" to "2 eggs",
+            "\u2612 1 tsp salt" to "1 tsp salt",
+            "\u2B1C 1 onion" to "1 onion",
+            "[ ] 2 cups milk" to "2 cups milk",
+            "- [ ] 2 cups milk" to "2 cups milk",
+            "[x] 1 tsp salt" to "1 tsp salt",
+            "[optional] red pepper flakes" to "[optional] red pepper flakes",
+        )
+        for ((input, expected) in cases) {
+            assertEquals(expected, RecipeIngredient(display = input).displayText)
+        }
+        assertEquals(
+            "Freshly ground black pepper",
+            RecipeIngredient(note = "\u25A2 Freshly ground black pepper").displayText,
+        )
+        assertEquals(
+            "1 lemon",
+            RecipeIngredient(quantity = 1.0, food = IngredientFood(name = "lemon"), display = "\u25A2").displayText,
+        )
     }
 }

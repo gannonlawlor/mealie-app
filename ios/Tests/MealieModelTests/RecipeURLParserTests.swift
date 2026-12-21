@@ -380,6 +380,32 @@ final class RecipeURLParserTests: XCTestCase {
         XCTAssertEqual(recipe.recipeIngredient?[3].display, "Homemade vinaigrette (about ¼ cup)")
     }
 
+    func testStripsLeadingCheckboxesFromParsedIngredients() throws {
+        let html = """
+        <html><head>
+        <script type="application/ld+json">
+        {
+            "@type": "Recipe",
+            "name": "Lemon Chickpea Soup",
+            "recipeIngredient": [
+                "&#x25a2; 2 tablespoons extra-virgin olive oil",
+                "\u{2610} 1 bunch scallions, chopped",
+                "[ ] 3 cups cooked chickpeas"
+            ]
+        }
+        </script>
+        </head><body></body></html>
+        """
+
+        let recipe = try parser.parseRecipeFromHTML(html, sourceURL: "https://example.com/soup")
+        XCTAssertEqual(recipe.recipeIngredient?.map(\.displayText), [
+            "2 tablespoons extra-virgin olive oil",
+            "1 bunch scallions, chopped",
+            "3 cups cooked chickpeas",
+        ])
+        XCTAssertEqual(recipe.recipeIngredient?[0].display, "2 tablespoons extra-virgin olive oil")
+    }
+
     func testDecodesHTMLEntitiesInInstructions() throws {
         let html = """
         <html><head>

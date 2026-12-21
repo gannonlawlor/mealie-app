@@ -124,6 +124,32 @@ class RecipeUrlParserTest {
     }
 
     @Test
+    fun `strips leading checkboxes from parsed ingredients`() {
+        val jsonLd = """
+        {
+            "@type": "Recipe",
+            "name": "Lemon Chickpea Soup",
+            "recipeIngredient": [
+                "&#x25a2; 2 tablespoons extra-virgin olive oil",
+                "\u2610 1 bunch scallions, chopped",
+                "[ ] 3 cups cooked chickpeas"
+            ]
+        }
+        """.trimIndent()
+
+        val recipe = parser.parseRecipeFromHTML(html(jsonLd), sourceUrl)
+        assertEquals(
+            listOf(
+                "2 tablespoons extra-virgin olive oil",
+                "1 bunch scallions, chopped",
+                "3 cups cooked chickpeas",
+            ),
+            recipe.recipeIngredient?.map { it.displayText },
+        )
+        assertEquals("2 tablespoons extra-virgin olive oil", recipe.recipeIngredient?.get(0)?.display)
+    }
+
+    @Test
     fun `image object and array forms are handled`() {
         val objForm = """{"@type": "Recipe", "name": "A", "image": {"@type": "ImageObject", "url": "https://img/a.jpg"}}"""
         assertEquals("https://img/a.jpg", parser.parseRecipeFromHTML(html(objForm), sourceUrl).image)
