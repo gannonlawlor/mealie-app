@@ -42,8 +42,39 @@
     return url;
   }
 
+  function applyAppearance(settings) {
+    const theme = Common.normalizeTheme(settings && settings.theme);
+    const appIcon = Common.normalizeAppIcon(settings && settings.appIcon);
+    Common.applyTheme(theme);
+    const brandIcon = el("brand-icon");
+    if (brandIcon) {
+      brandIcon.src = Common.iconPath(appIcon, 128);
+    }
+    for (const btn of document.querySelectorAll("[data-theme-option]")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.themeOption === theme));
+    }
+    for (const btn of document.querySelectorAll("[data-icon-option]")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.iconOption === appIcon));
+    }
+  }
+
+  async function selectTheme(theme) {
+    const normalized = Common.normalizeTheme(theme);
+    await Common.saveSettings({ theme: normalized });
+    const settings = await Common.getSettings();
+    applyAppearance(settings);
+  }
+
+  async function selectAppIcon(appIcon) {
+    const normalized = Common.normalizeAppIcon(appIcon);
+    await Common.saveSettings({ appIcon: normalized });
+    const settings = await Common.getSettings();
+    applyAppearance(settings);
+  }
+
   async function refreshConnectedView() {
     const settings = await Common.getSettings();
+    applyAppearance(settings);
     if (settings.serverUrl) serverInput.value = settings.serverUrl;
     if (settings.email) el("email").value = settings.email;
     if (Common.isConfigured(settings)) {
@@ -162,6 +193,12 @@
     el("btn-signout").addEventListener("click", signOut);
     el("password").addEventListener("keydown", (e) => { if (e.key === "Enter") signIn(); });
     el("api-token").addEventListener("keydown", (e) => { if (e.key === "Enter") useToken(); });
+    for (const btn of document.querySelectorAll("[data-theme-option]")) {
+      btn.addEventListener("click", () => selectTheme(btn.dataset.themeOption));
+    }
+    for (const btn of document.querySelectorAll("[data-icon-option]")) {
+      btn.addEventListener("click", () => selectAppIcon(btn.dataset.iconOption));
+    }
     const settings = await refreshConnectedView();
     el("signin-method").open = !Common.isConfigured(settings);
   });

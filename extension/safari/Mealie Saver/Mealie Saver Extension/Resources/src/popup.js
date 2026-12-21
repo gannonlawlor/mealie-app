@@ -84,12 +84,31 @@
     }
   }
 
+  function applyAppearance(prefs) {
+    Common.applyTheme(prefs && prefs.theme);
+    const brandIcon = el("brand-icon");
+    if (brandIcon) {
+      brandIcon.src = Common.iconPath(prefs && prefs.appIcon, 128);
+    }
+  }
+
   async function init() {
     el("btn-open-options").addEventListener("click", openOptions);
     el("link-options").addEventListener("click", (e) => { e.preventDefault(); openOptions(); });
     saveBtn.addEventListener("click", save);
 
     settings = await Common.getSettings();
+    applyAppearance(settings);
+    if (api.storage && api.storage.onChanged) {
+      api.storage.onChanged.addListener((changes, area) => {
+        if (area !== "local") return;
+        if (changes.theme || changes.appIcon) {
+          if (changes.theme) settings.theme = changes.theme.newValue;
+          if (changes.appIcon) settings.appIcon = changes.appIcon.newValue;
+          applyAppearance(settings);
+        }
+      });
+    }
     if (!Common.isConfigured(settings)) {
       viewSetup.hidden = false;
       return;

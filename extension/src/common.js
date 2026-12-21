@@ -33,7 +33,116 @@ const api = globalThis.browser ?? globalThis.chrome;
 const MealieCommon = {
   api,
 
-  STORAGE_KEYS: ["serverUrl", "token", "email", "savedAt"],
+  AUTH_STORAGE_KEYS: ["serverUrl", "token", "email", "savedAt"],
+  STORAGE_KEYS: ["serverUrl", "token", "email", "savedAt", "theme", "appIcon"],
+
+  THEMES: ["system", "light", "dark"],
+  APP_ICONS: [
+    { id: "flame", name: "Flame" },
+    { id: "sage", name: "Sage" },
+    { id: "cerise", name: "Cerise" },
+    { id: "cobalt", name: "Cobalt" },
+    { id: "porcelain", name: "Porcelain" },
+    { id: "obsidian", name: "Obsidian" },
+  ],
+  ICON_SIZES: [16, 32, 48, 128],
+
+  // Leading site checkboxes (ballot boxes, WPRM hollow squares, checkmarks,
+  // markdown [ ] / - [ ] / [x]) that recipe scrapers sometimes pull into ingredients.
+  LEADING_CHECKBOX_RE: /^(?:\s*(?:[\u2610\u2611\u2612\u25A0\u25A1\u25A2\u25A3\u25AB\u25FB\u25FD\u2B1C\u274F-\u2752\u2713\u2714\u2705\u{1F532}\u{1F533}][\uFE0E\uFE0F]?|(?:[-*]\s+)?\[(?:\s|[xX✓✔])?\](?=\s|$))\s*)+/u,
+
+  normalizeTheme(raw) {
+    return MealieCommon.THEMES.includes(raw) ? raw : "system";
+  },
+
+  normalizeAppIcon(raw) {
+    return MealieCommon.APP_ICONS.some((icon) => icon.id === raw) ? raw : "flame";
+  },
+
+  iconPath(appIcon, size = 128) {
+    const id = MealieCommon.normalizeAppIcon(appIcon);
+    return id === "flame" ? `icons/icon-${size}.png` : `icons/${id}/icon-${size}.png`;
+  },
+
+  iconPaths(appIcon) {
+    return Object.fromEntries(
+      MealieCommon.ICON_SIZES.map((size) => [size, MealieCommon.iconPath(appIcon, size)])
+    );
+  },
+
+  applyTheme(theme) {
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.dataset.theme = MealieCommon.normalizeTheme(theme);
+    }
+  },
+
+  /**
+   * Strip leading checkbox characters (☐, ▢, □, ☑, [ ], etc.) scraped from
+   * recipe sites. Leaves strings without a leading checkbox untouched.
+   */
+  stripLeadingCheckbox(text) {
+    if (typeof text !== "string" || !text) return text;
+    if (!MealieCommon.LEADING_CHECKBOX_RE.test(text)) return text;
+    return text.replace(MealieCommon.LEADING_CHECKBOX_RE, "");
+  },
+
+  /**
+   * Inspect a Mealie recipe object and build a minimal PATCH payload if any
+   * ingredient or instruction starts with a scraped site checkbox.
+   */
+  cleanRecipeCheckboxes(recipe) {
+    if (!recipe || typeof recipe !== "object") return { changed: false, patch: null };
+    const patch = {};
+    let changed = false;
+
+    if (Array.isArray(recipe.recipeIngredient)) {
+      let ingredientsChanged = false;
+      const cleanedIngredients = recipe.recipeIngredient.map((item) => {
+        if (!item || typeof item !== "object") return item;
+        let next = null;
+        for (const field of ["note", "display", "originalText", "title"]) {
+          if (typeof item[field] === "string") {
+            const stripped = MealieCommon.stripLeadingCheckbox(item[field]);
+            if (stripped !== item[field]) {
+              if (!next) next = Object.assign({}, item);
+              next[field] = stripped;
+              ingredientsChanged = true;
+            }
+          }
+        }
+        return next || item;
+      });
+      if (ingredientsChanged) {
+        patch.recipeIngredient = cleanedIngredients;
+        changed = true;
+      }
+    }
+
+    if (Array.isArray(recipe.recipeInstructions)) {
+      let instructionsChanged = false;
+      const cleanedInstructions = recipe.recipeInstructions.map((step) => {
+        if (!step || typeof step !== "object") return step;
+        let next = null;
+        for (const field of ["text", "title"]) {
+          if (typeof step[field] === "string") {
+            const stripped = MealieCommon.stripLeadingCheckbox(step[field]);
+            if (stripped !== step[field]) {
+              if (!next) next = Object.assign({}, step);
+              next[field] = stripped;
+              instructionsChanged = true;
+            }
+          }
+        }
+        return next || step;
+      });
+      if (instructionsChanged) {
+        patch.recipeInstructions = cleanedInstructions;
+        changed = true;
+      }
+    }
+
+    return { changed, patch: changed ? patch : null };
+  },
 
   /** Trim whitespace and trailing slashes; prepend https:// when no scheme given. */
   normalizeServerUrl(raw) {
@@ -43,7 +152,7 @@ const MealieCommon = {
     return url.replace(/\/+$/, "");
   },
 
-  /** Read stored settings: { serverUrl, token, email, savedAt }. */
+  /** Read stored settings: { serverUrl, token, email, savedAt, theme, appIcon }. */
   async getSettings() {
     return api.storage.local.get(MealieCommon.STORAGE_KEYS);
   },
@@ -53,9 +162,9 @@ const MealieCommon = {
     return api.storage.local.set(partial);
   },
 
-  /** Remove all stored settings (sign out). */
+  /** Remove stored server/auth settings (sign out) while preserving appearance preferences. */
   async clearSettings() {
-    return api.storage.local.remove(MealieCommon.STORAGE_KEYS);
+    return api.storage.local.remove(MealieCommon.AUTH_STORAGE_KEYS);
   },
 
   /** True when both a server URL and a token are stored. */
@@ -108,60 +217,28 @@ const MealieCommon = {
   },
 
   /**
-   * Strip leading checkbox markers (e.g. WP Recipe Maker's `▢`, `☐`, `[ ]`)
-   * that Mealie's server-side scraper sometimes pulls out of HTML ingredient lists.
-   */
-  stripLeadingCheckbox(text) {
-    if (typeof text !== "string") return text;
-    return text.replace(
-      /^(?:[\s\u00A0]*(?:[\u25A0\u25A1\u25A2\u25AB\u25FB\u2610\u2611\u2612\u2B1C][\uFE0E\uFE0F]?[\s\u00A0]*|(?:[-*][\s\u00A0]+)?\[[ xX]\](?:[\s\u00A0]+|$)))+/,
-      ""
-    );
-  },
-
-  /**
-   * Fetch the newly scraped recipe and, if any ingredient carries a leading
-   * checkbox glyph, PATCH the cleaned recipeIngredient list back to Mealie.
+   * Fetch a newly scraped recipe and strip any leading site checkboxes (☐, ▢,
+   * etc.) that the scraper carried over into ingredients or instructions.
    * Returns true if a PATCH was sent, false if no cleanup was needed.
    */
-  async cleanRecipeIngredients(settings, slug) {
+  async cleanSavedRecipe(settings, slug) {
     if (!slug) return false;
-    const path = "/api/recipes/" + encodeURIComponent(slug);
-    const recipe = await MealieCommon.mealieFetch(settings, path);
-    if (!recipe || !Array.isArray(recipe.recipeIngredient) || recipe.recipeIngredient.length === 0) {
-      return false;
-    }
-
-    let changed = false;
-    const cleaned = recipe.recipeIngredient.map((ingredient) => {
-      if (!ingredient || typeof ingredient !== "object") return ingredient;
-      const copy = Object.assign({}, ingredient);
-      for (const field of ["display", "note", "originalText"]) {
-        if (typeof copy[field] === "string") {
-          const stripped = MealieCommon.stripLeadingCheckbox(copy[field]);
-          if (stripped !== copy[field]) {
-            copy[field] = stripped;
-            changed = true;
-          }
-        }
-      }
-      return copy;
-    });
-
+    const encoded = encodeURIComponent(slug);
+    const recipe = await MealieCommon.mealieFetch(settings, "/api/recipes/" + encoded);
+    const { changed, patch } = MealieCommon.cleanRecipeCheckboxes(recipe);
     if (!changed) return false;
-
-    await MealieCommon.mealieFetch(settings, path, {
+    await MealieCommon.mealieFetch(settings, "/api/recipes/" + encoded, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ recipeIngredient: cleaned }),
+      body: JSON.stringify(patch),
     });
     return true;
   },
 
   /**
-   * POST /api/recipes/create/url — asks the Mealie server to scrape `pageUrl`.
+   * POST /api/recipes/create/url — asks the Mealie server to scrape `pageUrl`,
+   * then best-effort strips scraped site checkboxes from the saved recipe.
    * The response body is a bare JSON-encoded string containing the new recipe slug.
-   * Performs a best-effort cleanup pass if Mealie scraped leading checkboxes.
    */
   async createRecipeFromUrl(settings, pageUrl) {
     const slug = await MealieCommon.mealieFetch(settings, "/api/recipes/create/url", {
@@ -169,13 +246,15 @@ const MealieCommon = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: pageUrl, includeTags: true }),
     });
-    const recipeSlug = typeof slug === "string" ? slug : String(slug);
-    try {
-      await MealieCommon.cleanRecipeIngredients(settings, recipeSlug);
-    } catch (err) {
-      console.warn("Mealie Recipe Saver: ingredient cleanup skipped for", recipeSlug, err);
+    const cleanSlug = typeof slug === "string" ? slug.trim() : String(slug);
+    if (cleanSlug) {
+      try {
+        await MealieCommon.cleanSavedRecipe(settings, cleanSlug);
+      } catch (err) {
+        console.warn("Cocotte: post-save checkbox cleanup failed for", cleanSlug, err);
+      }
     }
-    return recipeSlug;
+    return cleanSlug;
   },
 
   /**

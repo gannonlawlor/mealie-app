@@ -10,56 +10,126 @@
 <body>
   <main class="wrap">
     <header class="header brand">
-      <img class="brand-icon" src="icons/icon-128.png" alt="" width="44" height="44">
+      <img id="brand-icon" class="brand-icon" src="icons/icon-128.png" alt="" width="44" height="44">
       <div>
         <p class="brand-name">Cocotte</p>
         <p class="brand-description">Mealie Recipe Saver</p>
       </div>
     </header>
 
-    <h1>Your Mealie connection</h1>
-    <p class="intro">Connect your Mealie server to keep the recipes you find.</p>
+    <h1>Settings</h1>
+    <p class="intro">Connect your Mealie server and customize Cocotte to match your apps.</p>
     <p id="status" class="status" role="status" aria-live="polite" hidden></p>
 
-    <section id="section-connected" class="connection" aria-labelledby="connection-heading" hidden>
-      <h2 id="connection-heading">Your connection</h2>
-      <p id="connected-as"></p>
-      <div class="row">
-        <button id="btn-test" class="btn" type="button">Test connection</button>
-        <button id="btn-signout" class="btn btn-danger" type="button">Sign out</button>
+    <section id="section-connected" aria-labelledby="connection-heading" hidden>
+      <h2 id="connection-heading" class="section-label">Connection</h2>
+      <div class="card">
+        <p id="connected-as"></p>
+        <div class="row">
+          <button id="btn-test" class="btn" type="button">Test connection</button>
+          <button id="btn-signout" class="btn btn-danger" type="button">Sign out</button>
+        </div>
       </div>
     </section>
 
-    <section class="server-section" aria-labelledby="server-heading">
-      <h2 id="server-heading">Mealie server</h2>
-      <label for="server-url">Server URL</label>
-      <input id="server-url" type="url" placeholder="https://mealie.example.com" autocomplete="off" spellcheck="false" aria-describedby="server-hint">
-      <p id="server-hint" class="hint">Use the address you visit to open Mealie in your browser.</p>
+    <section aria-labelledby="server-heading">
+      <h2 id="server-heading" class="section-label">Server</h2>
+      <div class="card">
+        <label for="server-url">Server URL</label>
+        <input id="server-url" type="url" placeholder="https://mealie.example.com" autocomplete="off" spellcheck="false" aria-describedby="server-hint">
+        <p id="server-hint" class="hint">Use the address you visit to open Mealie in your browser.</p>
+      </div>
     </section>
 
-    <section id="section-auth" class="auth-section" aria-label="Authentication">
-      <details class="auth-method" id="signin-method" open>
-        <summary>Sign in with email</summary>
-        <div class="auth-fields">
-          <label for="email">Email</label>
-          <input id="email" type="email" autocomplete="username" spellcheck="false">
-          <label for="password">Password</label>
-          <input id="password" type="password" autocomplete="current-password" aria-describedby="password-hint">
-          <button id="btn-signin" class="btn btn-primary" type="button">Sign in</button>
-          <p id="password-hint" class="hint">Your password is sent only to your server and is never stored. When the login token expires, sign in again.</p>
-        </div>
-      </details>
+    <section id="section-auth" aria-labelledby="auth-heading">
+      <h2 id="auth-heading" class="section-label">Authentication</h2>
+      <div class="card auth-card">
+        <details class="auth-method" id="signin-method" open>
+          <summary>Sign in with email</summary>
+          <div class="auth-fields">
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="username" spellcheck="false">
+            <label for="password">Password</label>
+            <input id="password" type="password" autocomplete="current-password" aria-describedby="password-hint">
+            <button id="btn-signin" class="btn btn-primary" type="button">Sign in</button>
+            <p id="password-hint" class="hint">Your password is sent only to your server and is never stored. When the login token expires, sign in again.</p>
+          </div>
+        </details>
 
-      <details class="auth-method" id="token-method">
-        <summary>Use an API token</summary>
-        <div class="auth-fields">
-          <p id="token-hint" class="hint">Create a token in Mealie under <strong>User Profile → Manage Your API Tokens</strong>.</p>
-          <label for="api-token">API token</label>
-          <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Mealie API token" aria-describedby="token-hint">
-          <button id="btn-use-token" class="btn btn-primary" type="button">Use token</button>
-        </div>
-      </details>
+        <details class="auth-method" id="token-method">
+          <summary>Use an API token</summary>
+          <div class="auth-fields">
+            <p id="token-hint" class="hint">Create a token in Mealie under <strong>User Profile → Manage Your API Tokens</strong>.</p>
+            <label for="api-token">API token</label>
+            <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Mealie API token" aria-describedby="token-hint">
+            <button id="btn-use-token" class="btn btn-primary" type="button">Use token</button>
+          </div>
+        </details>
+      </div>
     </section>
+
+    <section aria-labelledby="appearance-heading">
+      <h2 id="appearance-heading" class="section-label">Appearance</h2>
+      <div class="card">
+        <div class="segmented" role="group" aria-label="Theme">
+          <button class="seg-btn" type="button" data-theme-option="system" aria-pressed="true">System</button>
+          <button class="seg-btn" type="button" data-theme-option="light" aria-pressed="false">Light</button>
+          <button class="seg-btn" type="button" data-theme-option="dark" aria-pressed="false">Dark</button>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="app-icon-heading">
+      <h2 id="app-icon-heading" class="section-label">App Icon</h2>
+      <div class="card">
+        <div id="icon-grid" class="icon-grid" role="group" aria-label="App Icon">
+          <button class="icon-option" type="button" data-icon-option="flame" aria-pressed="true">
+            <span class="icon-thumb-wrap">
+              <img class="icon-thumb" src="icons/icon-128.png" alt="" width="54" height="54">
+              <span class="icon-check" aria-hidden="true"></span>
+            </span>
+            <span class="icon-label">Flame</span>
+          </button>
+          <button class="icon-option" type="button" data-icon-option="sage" aria-pressed="false">
+            <span class="icon-thumb-wrap">
+              <img class="icon-thumb" src="icons/sage/icon-128.png" alt="" width="54" height="54">
+              <span class="icon-check" aria-hidden="true"></span>
+            </span>
+            <span class="icon-label">Sage</span>
+          </button>
+          <button class="icon-option" type="button" data-icon-option="cerise" aria-pressed="false">
+            <span class="icon-thumb-wrap">
+              <img class="icon-thumb" src="icons/cerise/icon-128.png" alt="" width="54" height="54">
+              <span class="icon-check" aria-hidden="true"></span>
+            </span>
+            <span class="icon-label">Cerise</span>
+          </button>
+          <button class="icon-option" type="button" data-icon-option="cobalt" aria-pressed="false">
+            <span class="icon-thumb-wrap">
+              <img class="icon-thumb" src="icons/cobalt/icon-128.png" alt="" width="54" height="54">
+              <span class="icon-check" aria-hidden="true"></span>
+            </span>
+            <span class="icon-label">Cobalt</span>
+          </button>
+          <button class="icon-option" type="button" data-icon-option="porcelain" aria-pressed="false">
+            <span class="icon-thumb-wrap">
+              <img class="icon-thumb" src="icons/porcelain/icon-128.png" alt="" width="54" height="54">
+              <span class="icon-check" aria-hidden="true"></span>
+            </span>
+            <span class="icon-label">Porcelain</span>
+          </button>
+          <button class="icon-option" type="button" data-icon-option="obsidian" aria-pressed="false">
+            <span class="icon-thumb-wrap">
+              <img class="icon-thumb" src="icons/obsidian/icon-128.png" alt="" width="54" height="54">
+              <span class="icon-check" aria-hidden="true"></span>
+            </span>
+            <span class="icon-label">Obsidian</span>
+          </button>
+        </div>
+      </div>
+      <p class="hint">Choose a custom enamel colorway for your toolbar icon.</p>
+    </section>
+
     <footer class="settings-footer">Recipes go straight to your Mealie server.</footer>
   </main>
   <script src="src/common.js"></script>

@@ -688,66 +688,72 @@ def main() -> None:
         mono_raw = tmp / "monochrome.png"
         chrome_render(render_monochrome_svg(scale=0.66), mono_raw, transparent=True)
 
-        # Rounded extension icon (Flame default)
-        flame = COLORWAYS[0]
-        ext_rounded_raw = tmp / "extension_rounded.png"
-        chrome_render(
-            render_cocotte_svg(flame, include_bg=True, dark=False, scale=0.93, squircle_clip=True),
-            ext_rounded_raw,
-            transparent=True,
+        # Rounded extension icons for all 6 colorways (Flame at icons/, alternates at icons/<id>/)
+        safari_ext_icons_root = (
+            ROOT / "extension/safari/Mealie Saver/Mealie Saver Extension/Resources/icons"
         )
-        jobs.append(
-            dict(
-                src=str(ext_rounded_raw),
-                dst=str(branding_dir / "extension-icon-rounded.png"),
-                size=1024,
-                opaque=False,
+        for c in COLORWAYS:
+            ext_rounded_raw = tmp / f"extension_rounded_{c.id}.png"
+            chrome_render(
+                render_cocotte_svg(c, include_bg=True, dark=False, scale=0.93, squircle_clip=True),
+                ext_rounded_raw,
+                transparent=True,
             )
-        )
-        for ext_size in (16, 32, 48, 128):
-            jobs.append(
-                dict(
-                    src=str(ext_rounded_raw),
-                    dst=str(ROOT / f"extension/icons/icon-{ext_size}.png"),
-                    size=ext_size,
-                    opaque=False,
-                )
-            )
-            safari_ext_icon = (
-                ROOT
-                / "extension/safari/Mealie Saver/Mealie Saver Extension/Resources/icons"
-                / f"icon-{ext_size}.png"
-            )
-            if safari_ext_icon.parent.exists():
+            if c.id == "flame":
                 jobs.append(
-                    dict(src=str(ext_rounded_raw), dst=str(safari_ext_icon), size=ext_size, opaque=False)
+                    dict(
+                        src=str(ext_rounded_raw),
+                        dst=str(branding_dir / "extension-icon-rounded.png"),
+                        size=1024,
+                        opaque=False,
+                    )
                 )
+            for ext_size in (16, 32, 48, 128):
+                rel = f"icon-{ext_size}.png" if c.id == "flame" else f"{c.id}/icon-{ext_size}.png"
+                jobs.append(
+                    dict(
+                        src=str(ext_rounded_raw),
+                        dst=str(ROOT / "extension/icons" / rel),
+                        size=ext_size,
+                        opaque=False,
+                    )
+                )
+                if safari_ext_icons_root.exists():
+                    jobs.append(
+                        dict(
+                            src=str(ext_rounded_raw),
+                            dst=str(safari_ext_icons_root / rel),
+                            size=ext_size,
+                            opaque=False,
+                        )
+                    )
 
-        # Safari container macOS app icons
-        safari_app_icon_dir = (
-            ROOT / "extension/safari/Mealie Saver/Mealie Saver/Assets.xcassets/AppIcon.appiconset"
-        )
-        if safari_app_icon_dir.exists():
-            for fname, px in [
-                ("mac-icon-16@1x.png", 16),
-                ("mac-icon-16@2x.png", 32),
-                ("mac-icon-32@1x.png", 32),
-                ("mac-icon-32@2x.png", 64),
-                ("mac-icon-128@1x.png", 128),
-                ("mac-icon-128@2x.png", 256),
-                ("mac-icon-256@1x.png", 256),
-                ("mac-icon-256@2x.png", 512),
-                ("mac-icon-512@1x.png", 512),
-                ("mac-icon-512@2x.png", 1024),
-            ]:
-                jobs.append(
-                    dict(src=str(ext_rounded_raw), dst=str(safari_app_icon_dir / fname), size=px, opaque=False)
+            # Safari container macOS app icons use the default Flame colorway
+            if c.id == "flame":
+                safari_app_icon_dir = (
+                    ROOT / "extension/safari/Mealie Saver/Mealie Saver/Assets.xcassets/AppIcon.appiconset"
                 )
-            safari_res_icon = ROOT / "extension/safari/Mealie Saver/Mealie Saver/Resources/Icon.png"
-            if safari_res_icon.parent.exists():
-                jobs.append(
-                    dict(src=str(ext_rounded_raw), dst=str(safari_res_icon), size=512, opaque=False)
-                )
+                if safari_app_icon_dir.exists():
+                    for fname, px in [
+                        ("mac-icon-16@1x.png", 16),
+                        ("mac-icon-16@2x.png", 32),
+                        ("mac-icon-32@1x.png", 32),
+                        ("mac-icon-32@2x.png", 64),
+                        ("mac-icon-128@1x.png", 128),
+                        ("mac-icon-128@2x.png", 256),
+                        ("mac-icon-256@1x.png", 256),
+                        ("mac-icon-256@2x.png", 512),
+                        ("mac-icon-512@1x.png", 512),
+                        ("mac-icon-512@2x.png", 1024),
+                    ]:
+                        jobs.append(
+                            dict(src=str(ext_rounded_raw), dst=str(safari_app_icon_dir / fname), size=px, opaque=False)
+                        )
+                    safari_res_icon = ROOT / "extension/safari/Mealie Saver/Mealie Saver/Resources/Icon.png"
+                    if safari_res_icon.parent.exists():
+                        jobs.append(
+                            dict(src=str(ext_rounded_raw), dst=str(safari_res_icon), size=512, opaque=False)
+                        )
 
         # Render every colorway
         for c in COLORWAYS:

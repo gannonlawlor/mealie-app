@@ -1,4 +1,4 @@
-# Mealie Recipe Saver — Browser Extension
+# Cocotte — Browser Extension
 
 A Manifest V3 WebExtension that saves recipes from any website to your self-hosted
 [Mealie](https://mealie.io) server. One shared vanilla-JS codebase runs in Chrome,
@@ -11,7 +11,10 @@ Firefox, and (via the generated wrapper app) Safari — no bundler, no npm depen
   appears in the toolbar icon's lower-right corner when a recipe is found.
 - **Saves with one click** from the toolbar popup, or via the right-click context
   menu on any page or link ("Save recipe to Mealie"). The extension sends the URL to
-  `POST /api/recipes/create/url` and your Mealie server does the scraping.
+  `POST /api/recipes/create/url`, lets your Mealie server scrape the page, and strips
+  any stray site checkboxes (like `☐` or `▢`) from the saved ingredients.
+- **Matches the mobile apps** with System / Light / Dark appearance settings and all
+  6 Cocotte enamel toolbar icon colorways (Flame, Sage, Cerise, Cobalt, Porcelain, Obsidian).
 - **Notifies you** of success (with the new recipe slug) or failure.
 
 Even when no recipe is detected, you can still hit Save — Mealie's server-side
@@ -103,16 +106,16 @@ extension/
   manifest.json        MV3 manifest (Chrome service worker + Firefox event page)
   popup.html/.css      Toolbar popup
   options.html/.css    Settings page
-  theme.css            Shared Cookbook colors and controls (light/dark)
+  theme.css            Shared Cocotte colors and controls (system/light/dark)
   src/
-    common.js          browser/chrome shim, storage + Mealie API helpers
+    common.js          browser/chrome shim, storage + Mealie API helpers + checkbox cleanup
     detect-core.js     Pure JSON-LD Recipe finder (shared with the test suite)
     detect.js          Content script: scans the page, badges + answers the popup
-    background.js      Badge, context menus, notifications, saves
+    background.js      Badge, colorway icon sync, context menus, notifications, saves
     popup.js           Popup logic
-    options.js         Options logic
-  icons/               16/32/48/128 px, from the approved Cookbook icon
-  test/                node --test recipe detection and toolbar lifecycle tests
+    options.js         Options logic (server auth, theme, enamel icon picker)
+  icons/               16/32/48/128 px for all 6 Cocotte enamel colorways
+  test/                node --test recipe detection, cleanup, and toolbar lifecycle tests
   safari/              Generated Safari wrapper Xcode project
 ```
 
@@ -122,8 +125,8 @@ Run the tests (requires Node 18+, no dependencies):
 node --test extension/test/*.test.mjs
 ```
 
-The popup and settings use Cookbook's terracotta and cream branding, with a dark
-theme that follows the browser's color preference. Re-export the toolbar icons
-from the rounded extension artwork on macOS with `sh scripts/export-extension-icons.sh`.
+The popup and settings match the Cocotte iOS and Android apps, with System/Light/Dark
+themes and a 6-colorway enamel toolbar icon picker. Re-export all icons on macOS with
+`python3 scripts/export-icons.py`.
 After changing extension files, click **Reload** on its card in
 `chrome://extensions`, then refresh recipe tabs to restart recipe detection.

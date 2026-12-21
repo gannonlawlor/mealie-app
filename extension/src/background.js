@@ -2,6 +2,7 @@
  * background.js — MV3 background logic for Chrome (service worker) and Firefox
  * (event page). Responsibilities:
  *   - show a small green corner check when a page has a Recipe,
+ *   - sync the toolbar icon colorway selected in Settings (matching iOS/Android),
  *   - restore the normal icon on navigation,
  *   - "Save recipe to Mealie" context menu on pages and links,
  *   - system notifications for save success / failure / auth problems.
@@ -29,13 +30,36 @@ const MENU_SAVE_LINK = "mealie-save-link";
 // 16px toolbar icon instead, with matching assets for higher-density displays.
 // ---------------------------------------------------------------------------
 
-const ICON_PATHS = Object.fromEntries([16, 32, 48, 128].map((size) => [size, `icons/icon-${size}.png`]));
+const ICON_SIZES = [16, 32, 48, 128];
 const detectedTabs = new Map();
-let detectedIcons;
+const detectedIconsByColorway = new Map();
+let currentAppIcon = "flame";
 
-function getDetectedIcons() {
-  if (!detectedIcons) {
-    detectedIcons = Promise.all(Object.entries(ICON_PATHS).map(async ([size, path]) => {
+function normalizeAppIcon(raw) {
+  return typeof Common.normalizeAppIcon === "function"
+    ? Common.normalizeAppIcon(raw)
+    : (raw || "flame");
+}
+
+function getIconPath(appIcon, size) {
+  if (typeof Common.iconPath === "function") {
+    return Common.iconPath(appIcon, size);
+  }
+  const id = normalizeAppIcon(appIcon);
+  return id === "flame" ? `icons/icon-${size}.png` : `icons/${id}/icon-${size}.png`;
+}
+
+function getIconPaths(appIcon = currentAppIcon) {
+  if (typeof Common.iconPaths === "function") {
+    return Common.iconPaths(appIcon);
+  }
+  return Object.fromEntries(ICON_SIZES.map((size) => [size, getIconPath(appIcon, size)]));
+}
+
+function getDetectedIcons(appIcon = currentAppIcon) {
+  const id = normalizeAppIcon(appIcon);
+  if (!detectedIconsByColorway.has(id)) {
+    const promise = Promise.all(Object.entries(getIconPaths(id)).map(async ([size, path]) => {
       const pixels = Number(size);
       const response = await fetch(browserApi.runtime.getURL(path));
       if (!response.ok) throw new Error("Could not load toolbar icon: " + path);
@@ -62,11 +86,60 @@ function getDetectedIcons() {
       ctx.stroke();
       return [size, ctx.getImageData(0, 0, pixels, pixels)];
     })).then(Object.fromEntries).catch((err) => {
-      detectedIcons = null; // A transient failure can be retried on the next page.
+      detectedIconsByColorway.delete(id); // A transient failure can be retried on the next page.
       throw err;
     });
+    detectedIconsByColorway.set(id, promise);
   }
-  return detectedIcons;
+  return detectedIconsByColorway.get(id);
+}
+
+function applyDetectedIcon(tabId, detection) {
+  const iconId = currentAppIcon;
+  getDetectedIcons(iconId).then((imageData) => {
+    // Don't restore a check after navigation, closure, or an icon colorway switch while images loaded.
+    if (detectedTabs.get(tabId) === detection && currentAppIcon === iconId) {
+      return browserApi.action.setIcon({ tabId, imageData });
+    }
+  }).catch((err) => console.error("Cocotte: detection icon failed", err));
+}
+
+function applyAppIcon(appIcon) {
+  currentAppIcon = normalizeAppIcon(appIcon);
+  Promise.resolve(browserApi.action.setIcon({ path: getIconPaths(currentAppIcon) })).catch(() => {});
+  for (const [tabId, detection] of detectedTabs.entries()) {
+    applyDetectedIcon(tabId, detection);
+  }
+}
+
+const iconReady = (typeof Common.getSettings === "function" && browserApi.storage && browserApi.storage.local)
+  ? Promise.resolve(Common.getSettings())
+      .then((settings) => {
+        if (settings && settings.appIcon) {
+          applyAppIcon(settings.appIcon);
+        }
+      })
+      .catch(() => {})
+  : Promise.resolve();
+
+if (browserApi.storage && browserApi.storage.onChanged) {
+  browserApi.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.appIcon) {
+      applyAppIcon(changes.appIcon.newValue);
+    }
+  });
+}
+
+if (browserApi.runtime && browserApi.runtime.onStartup) {
+  browserApi.runtime.onStartup.addListener(() => {
+    if (typeof Common.getSettings === "function") {
+      Promise.resolve(Common.getSettings())
+        .then((settings) => {
+          if (settings && settings.appIcon) applyAppIcon(settings.appIcon);
+        })
+        .catch(() => {});
+    }
+  });
 }
 
 browserApi.runtime.onMessage.addListener((message, sender) => {
@@ -75,12 +148,11 @@ browserApi.runtime.onMessage.addListener((message, sender) => {
     const detection = {};
     detectedTabs.set(tabId, detection);
     Promise.resolve(browserApi.action.setBadgeText({ tabId, text: "" })).catch(() => {});
-    getDetectedIcons().then((imageData) => {
-      // Don't restore a check after navigation or closure while images loaded.
+    iconReady.then(() => {
       if (detectedTabs.get(tabId) === detection) {
-        return browserApi.action.setIcon({ tabId, imageData });
+        applyDetectedIcon(tabId, detection);
       }
-    }).catch((err) => console.error("Mealie Recipe Saver: detection icon failed", err));
+    });
   }
   // No async response needed for recipeDetected.
 });
@@ -90,7 +162,7 @@ browserApi.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === "loading") {
     detectedTabs.delete(tabId);
     Promise.resolve(browserApi.action.setBadgeText({ tabId, text: "" })).catch(() => {});
-    Promise.resolve(browserApi.action.setIcon({ tabId, path: ICON_PATHS })).catch(() => {});
+    Promise.resolve(browserApi.action.setIcon({ tabId, path: getIconPaths() })).catch(() => {});
   }
 });
 browserApi.tabs.onRemoved.addListener((tabId) => detectedTabs.delete(tabId));
@@ -147,7 +219,7 @@ async function saveUrlWithNotification(url) {
     const slug = await Common.createRecipeFromUrl(settings, url);
     notify("Saved to Mealie", "Saved: " + (slug || url));
   } catch (err) {
-    console.error("Mealie Recipe Saver: save failed for", url, err);
+    console.error("Cocotte: save failed for", url, err);
     if (err.status === 401) {
       notify(
         "Mealie sign-in expired",
@@ -163,9 +235,9 @@ function notify(title, message) {
   Promise.resolve(
     browserApi.notifications.create({
       type: "basic",
-      iconUrl: browserApi.runtime.getURL("icons/icon-128.png"),
+      iconUrl: browserApi.runtime.getURL(getIconPath(currentAppIcon, 128)),
       title,
       message,
     })
-  ).catch((err) => console.error("Mealie Recipe Saver: notification failed", err));
+  ).catch((err) => console.error("Cocotte: notification failed", err));
 }

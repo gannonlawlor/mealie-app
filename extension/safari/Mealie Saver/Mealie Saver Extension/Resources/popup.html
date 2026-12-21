@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="header brand">
-    <img class="brand-icon" src="icons/icon-128.png" alt="" width="40" height="40">
+    <img id="brand-icon" class="brand-icon" src="icons/icon-128.png" alt="" width="38" height="38">
     <div>
       <p class="brand-name">Cocotte</p>
       <p class="brand-description">Mealie Recipe Saver</p>
@@ -18,24 +18,30 @@
 
   <main>
     <section id="view-setup" class="view" hidden>
-      <h1 class="setup-title">A place for every recipe.</h1>
-      <p class="muted">Connect to your Mealie server, then save recipes as you browse.</p>
-      <button id="btn-open-options" class="btn btn-primary" type="button">Connect to Mealie</button>
+      <div class="setup-card">
+        <h1 class="setup-title">Connect to Mealie</h1>
+        <p class="muted">Enter your Mealie server address in Settings to save recipes as you browse.</p>
+        <button id="btn-open-options" class="btn btn-primary" type="button">Open Settings</button>
+      </div>
     </section>
 
     <section id="view-main" class="view" hidden>
-      <div class="page-info">
-        <h1 id="page-title" class="page-title"></h1>
-        <p id="page-url" class="page-url"></p>
+      <div class="page-card">
+        <div class="page-info">
+          <h1 id="page-title" class="page-title"></h1>
+          <p id="page-url" class="page-url"></p>
+        </div>
+        <p id="detect-status" class="detect-status" role="status"></p>
       </div>
-      <p id="detect-status" class="detect-status" role="status"></p>
-      <button id="btn-save" class="btn btn-primary" type="button">Save to Mealie</button>
+      <div class="actions">
+        <button id="btn-save" class="btn btn-primary" type="button">Save to Mealie</button>
+      </div>
       <div id="save-status" class="save-status status" role="status" aria-live="polite" hidden></div>
     </section>
   </main>
 
   <footer class="footer">
-    <span id="server-label" class="server-label">Your recipes, together.</span>
+    <span id="server-label" class="server-label">Your Recipe Manager</span>
     <a href="#" id="link-options">Settings</a>
   </footer>
 

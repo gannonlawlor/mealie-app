@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Mealie Recipe Saver",
+  "name": "Cocotte",
   "version": "1.0.0",
   "description": "Save recipes from any website to your self-hosted Mealie server.",
   "icons": {
